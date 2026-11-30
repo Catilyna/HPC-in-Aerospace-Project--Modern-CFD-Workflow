@@ -18,6 +18,15 @@ echo "------------------------------------"
 printf '%s\n' "Creating VTK field" "visualisations"
 echo "------------------------------------"
 touch case.foam
+if [ -f processor0/0/nSurfaceLayers ]; then
+    . "$WM_PROJECT_DIR/bin/tools/RunFunctions"
+    printf '%s\n' "Exporting snappyHexMesh layer fields"
+    runApplication -overwrite -suffix report reconstructPar \
+        -withZero -fields '(nSurfaceLayers thickness thicknessFraction)' -time 0 >/dev/null
+    runApplication -overwrite -suffix report foamToVTK \
+        -time 0 -fields '(nSurfaceLayers thickness thicknessFraction)' \
+        -noInternal -noLinks >/dev/null
+fi
 python3 pythonScripts/generateImages.py
 printf '\n'
 

@@ -7,6 +7,7 @@ viewed from the side that keeps x pointing to the right, vertical axis up.
 Images written to report/images:
     ahmed_body_and_legs.png   3-D view of the body and the legs
     domain_slice.png          mesh of the symmetry-plane slice
+    mesh_layer_shortfall.png  wall-layer count shortfall on the body and legs
     velocity_field.png        |U| (mean if available) on the symmetry plane
     pressure_field.png        p on the symmetry plane
     streamlines.png           streamlines on the symmetry plane
@@ -16,6 +17,7 @@ Images written to report/images:
 The paper-style (black and white) figures are made by generatePlots.py.
 """
 from pathlib import Path
+import re
 
 import numpy as np
 import vtk
@@ -28,6 +30,7 @@ from scipy.spatial import cKDTree
 CASE_DIR = Path(__file__).resolve().parents[1]
 IMG_DIR = CASE_DIR / "report" / "images"
 POST_DIR = CASE_DIR / "postProcessing"
+LAYER_VTK_DIR = CASE_DIR / "VTK"
 IMG_DIR.mkdir(parents=True, exist_ok=True)
 
 # ----------------------------------------------------------------------------
@@ -223,7 +226,17 @@ def levi(i, j, k):
     return (i - j) * (j - k) * (k - i) // 2
 
 # Set a parallel-projection camera looking along -look_axis, with up_axis pointing up.
-def set_parallel_view(renderer, center, look_axis, half_w, half_h, up_axis=IV, distance=10.0, side=1.0):
+def set_parallel_view(
+    renderer,
+    center,
+    look_axis,
+    half_w,
+    half_h,
+    up_axis=IV,
+    distance=10.0,
+    side=1.0,
+    aspect=None,
+):
     """Parallel-projection camera looking along -look_axis, `up_axis` pointing up.
 
     The scale is chosen so that a window of half_w x half_h around `center`
@@ -236,8 +249,201 @@ def set_parallel_view(renderer, center, look_axis, half_w, half_h, up_axis=IV, d
     cam.SetPosition(*pos) # Set the position of the camera to the calculated position
     cam.SetFocalPoint(*center) # Set the focal point of the camera to the center of the scene (the camera will look at the center)
     cam.SetViewUp(*unit(up_axis)) # Set the view up vector of the camera to the specified up_axis (the camera will be oriented so that the up_axis points up in the image)
-    aspect = IMG_W / IMG_H # Calculate the aspect ratio of the image (width / height), 16:9 in this case
+    if aspect is None:
+        aspect = IMG_W / IMG_H
     cam.SetParallelScale(max(half_h, half_w / aspect)) # Set the parallel scale of the camera to the maximum of half_h and half_w / aspect (this ensures that the entire scene fits in the image)
+
+
+def requested_layer_count():
+    """Return nSurfaceLayers from workflowParams, or None if unavailable."""
+    path = CASE_DIR / "system" / "workflowParams"
+    if not path.is_file():
+        print(f"WARNING: {path} not found, mesh-layer plot skipped")
+        return None
+    text = path.read_text(errors="replace")
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    text = re.sub(r"//.*$", "", text, flags=re.MULTILINE)
+    match = re.search(r"^\s*nSurfaceLayers\s+([0-9]+)\s*;", text, flags=re.MULTILINE)
+    if not match or int(match.group(1)) < 1:
+        print(f"WARNING: could not read a positive nSurfaceLayers value from {path}")
+        return None
+    return int(match.group(1))
+
+
+def layer_cells_actor(mesh_plane, wall_surfaces, requested, lookup_table):
+    """Colour slice cells within each wall's actual layer thickness."""
+    locators = []
+    for surface in wall_surfaces:
+        layers = surface.GetCellData().GetArray("nSurfaceLayers")
+        thickness = surface.GetCellData().GetArray("thickness")
+        if layers is None or thickness is None:
+            return None
+        locator = vtk.vtkStaticCellLocator()
+        locator.SetDataSet(surface)
+        locator.BuildLocator()
+        locators.append((locator, layers, thickness))
+
+    centers = vtk.vtkCellCenters()
+    centers.SetInputData(mesh_plane)
+    centers.Update()
+
+    selected_ids = vtk.vtkIdList()
+    actual_layers = []
+    cell = vtk.vtkGenericCell()
+    for cell_id in range(mesh_plane.GetNumberOfCells()):
+        center = centers.GetOutput().GetPoint(cell_id)
+        nearest = None
+        for locator, layers, thickness in locators:
+            closest = [0.0, 0.0, 0.0]
+            wall_cell = vtk.reference(0)
+            sub_id = vtk.reference(0)
+            distance_squared = vtk.reference(0.0)
+            locator.FindClosestPoint(
+                center, closest, cell, wall_cell, sub_id, distance_squared
+            )
+            wall_cell = int(wall_cell)
+            candidate = (
+                float(distance_squared),
+                float(thickness.GetValue(wall_cell)),
+                float(layers.GetValue(wall_cell)),
+            )
+            if nearest is None or candidate[0] < nearest[0]:
+                nearest = candidate
+
+        if nearest is not None and nearest[1] > 0 and nearest[0] <= nearest[1] ** 2:
+            selected_ids.InsertNextId(cell_id)
+            actual_layers.append(float(np.clip(round(nearest[2]), 0, requested)))
+
+    if selected_ids.GetNumberOfIds() == 0:
+        return None
+
+    extract = vtk.vtkExtractCells()
+    extract.SetInputData(mesh_plane)
+    extract.SetCellList(selected_ids)
+    extract.Update()
+    layer_mesh = vtk.vtkUnstructuredGrid()
+    layer_mesh.ShallowCopy(extract.GetOutput())
+    layer_array = numpy_to_vtk(np.asarray(actual_layers, dtype=np.float64), deep=True)
+    layer_array.SetName("ActualLayers")
+    layer_mesh.GetCellData().AddArray(layer_array)
+
+    mapper = vtk.vtkDataSetMapper()
+    mapper.SetInputData(layer_mesh)
+    mapper.SetScalarModeToUseCellFieldData()
+    mapper.SelectColorArray("ActualLayers")
+    mapper.SetLookupTable(lookup_table)
+    mapper.SetScalarRange(0, requested)
+    mapper.ScalarVisibilityOn()
+    actor = vtk.vtkActor()
+    actor.SetMapper(mapper)
+    actor.GetProperty().EdgeVisibilityOn()
+    actor.GetProperty().SetEdgeColor(0.18, 0.18, 0.18)
+    actor.GetProperty().SetLineWidth(0.45)
+    actor.GetProperty().LightingOff()
+    return actor
+
+
+def shoot_layer_shortfall(renderer, ren_win, mesh_plane, center, half_w, half_h, side):
+    requested = requested_layer_count()
+    if requested is None:
+        return
+
+    lut = vtk.vtkLookupTable()
+    lut.SetNumberOfTableValues(requested + 1)
+    lut.SetTableRange(0, requested)
+    lut.Build()
+    colors = (
+        (0.90, 0.10, 0.10, 1.0),
+        (0.95, 0.35, 0.08, 1.0),
+        (1.00, 0.72, 0.08, 1.0),
+        (0.70, 0.78, 0.16, 1.0),
+        (0.38, 0.68, 0.24, 1.0),
+        (0.18, 0.55, 0.25, 1.0),
+    )
+    for count in range(requested + 1):
+        lut.SetTableValue(count, *colors[round(count * (len(colors) - 1) / requested)])
+
+    wall_surfaces = {}
+    for patch_name in ("body", "legs"):
+        surface_path = LAYER_VTK_DIR / patch_name / f"{patch_name}_0.vtk"
+        if not surface_path.is_file():
+            print(f"WARNING: {surface_path} not found, mesh-layer plot is incomplete")
+            continue
+        surface = read_vtk_surface(surface_path)
+        wall_surfaces[patch_name] = surface
+
+    if not wall_surfaces:
+        print("WARNING: no wall-surface layer fields available, mesh-layer plot skipped")
+        return
+
+    layer_actor = layer_cells_actor(
+        mesh_plane, list(wall_surfaces.values()), requested, lut
+    )
+    if layer_actor is None:
+        print("WARNING: no wall-layer cells found on the symmetry plane")
+        return
+
+    scalar_bar = vtk.vtkScalarBarActor()
+    scalar_bar.SetLookupTable(lut)
+    scalar_bar.SetTitle("Layers")
+    scalar_bar.SetNumberOfLabels(min(requested + 1, 6))
+    scalar_bar.SetOrientationToHorizontal()
+    scalar_bar.SetPosition(0.37, 0.06)
+    scalar_bar.SetWidth(0.26)
+    scalar_bar.SetHeight(0.045)
+    scalar_bar.GetTitleTextProperty().SetColor(0.0, 0.0, 0.0)
+    scalar_bar.GetLabelTextProperty().SetColor(0.0, 0.0, 0.0)
+    scalar_bar.GetTitleTextProperty().SetFontSize(12)
+    scalar_bar.GetLabelTextProperty().SetFontSize(12)
+
+    zoom = 0.55
+    set_parallel_view(renderer, center, IS, half_w * zoom, half_h * zoom, side=side)
+    renderer.AddActor2D(scalar_bar)
+    shoot(
+        renderer,
+        ren_win,
+        [grey_actor(mesh_plane, (0.92, 0.92, 0.92), edges=True), layer_actor],
+        "mesh_layer_shortfall.png",
+    )
+    renderer.RemoveActor2D(scalar_bar)
+
+    legs_surface = wall_surfaces.get("legs")
+    if legs_surface is None:
+        return
+    leg_actor = layer_cells_actor(
+        mesh_plane, list(wall_surfaces.values()), requested, lut
+    )
+    if leg_actor is None:
+        print("WARNING: no wall-layer cells found around the legs")
+        return
+
+    bounds = legs_surface.GetBounds()
+    leg_center = list(center)
+    leg_center[IX] = 0.5 * (bounds[2 * IX] + bounds[2 * IX + 1])
+    leg_center[IV] = 0.5 * (bounds[2 * IV] + bounds[2 * IV + 1])
+    leg_half_w = 0.5 * (bounds[2 * IX + 1] - bounds[2 * IX]) + 0.02
+    leg_half_h = 0.5 * (bounds[2 * IV + 1] - bounds[2 * IV]) + 0.012
+    leg_image_size = (1920, 320)
+    ren_win.SetSize(*leg_image_size)
+    set_parallel_view(
+        renderer,
+        leg_center,
+        IS,
+        leg_half_w,
+        leg_half_h,
+        side=side,
+        aspect=leg_image_size[0] / leg_image_size[1],
+    )
+    renderer.AddActor2D(scalar_bar)
+    shoot(
+        renderer,
+        ren_win,
+        [grey_actor(mesh_plane, (0.92, 0.92, 0.92), edges=True), leg_actor],
+        "mesh_leg_layer_detail.png",
+    )
+    renderer.RemoveActor2D(scalar_bar)
+    ren_win.SetSize(IMG_W, IMG_H)
+
 
 # Say cheese and shoot the scene, saving the image to a file.  The actors are added to the renderer for this shot, then removed.
 def shoot(renderer, ren_win, actors, filename: str) -> None:
@@ -323,6 +529,15 @@ def main():
         set_parallel_view(renderer, zoom_center, IS,
                           DOMAIN_ZOOM * half_w, DOMAIN_ZOOM * half_h, side=side)
         shoot(renderer, ren_win, [grey_actor(sym, (0.7, 0.7, 0.7), edges=True)], "domain_slice.png") # shoot the domain slice image
+        shoot_layer_shortfall(
+            renderer,
+            ren_win,
+            sym,
+            zoom_center,
+            half_w,
+            half_h,
+            side,
+        )
         set_parallel_view(renderer, center, IS, half_w, half_h, side=side) # reset the parallel view of the renderer to the original view
 
         # 2. Velocity magnitude

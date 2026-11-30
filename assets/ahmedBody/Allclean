@@ -7,7 +7,7 @@ cd "${0%/*}" || exit 1    # Run from this directory
 # Delete the following:
 # - time directories
 # - constant/polyMesh directory
-# - postProcessing and VTK directories
+# - postProcessing and generated VTK directories
 # - log files
 # - field files with a ".orig" backup
 cleanCase
@@ -15,6 +15,7 @@ cleanCase
 rm -rf validation/segregated \
     validation/*.png validation/*.eps \
     0 \
+    VTK sequencedVTK \
     report/images \
     pythonScripts/__pycache__
 
