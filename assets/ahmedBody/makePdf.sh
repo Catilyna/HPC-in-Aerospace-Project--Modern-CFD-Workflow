@@ -11,6 +11,7 @@ echo "------------------------------------"
 printf '%s\n' "Extracting mesh and run settings"
 echo "------------------------------------"
 python3 pythonScripts/generateReportSettings.py
+python3 pythonScripts/generateReportMesh.py
 printf '\n'
 
 echo "------------------------------------"
