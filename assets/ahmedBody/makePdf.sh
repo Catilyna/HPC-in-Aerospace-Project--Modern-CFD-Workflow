@@ -8,6 +8,12 @@ mkdir -p report/images
 printf '\n'
 
 echo "------------------------------------"
+printf '%s\n' "Extracting mesh and run settings"
+echo "------------------------------------"
+python3 pythonScripts/generateReportSettings.py
+printf '\n'
+
+echo "------------------------------------"
 printf '%s\n' "Creating VTK field" "visualisations"
 echo "------------------------------------"
 touch case.foam
