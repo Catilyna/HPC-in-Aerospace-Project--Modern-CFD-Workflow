@@ -553,7 +553,7 @@ def plot_force_coefficients(case):
 
     history = read_force_history(path)
     time = history[:, 0]
-    scale = -2.0 / (RHO_INF * case.u_inf**2 * A_REF)
+    scale = 2.0 / (RHO_INF * case.u_inf**2 * A_REF)
     cd = scale * history[:, 1]
     cf = scale * history[:, 2]
     mask = time >= STATS_START_TIME
