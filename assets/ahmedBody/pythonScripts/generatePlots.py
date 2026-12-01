@@ -33,6 +33,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+plt.rcParams["text.usetex"] = False
 import matplotlib.tri as mtri
 import numpy as np
 import vtk
@@ -314,7 +315,7 @@ def detect_u_inf():
             definitions = {
                 name: value
                 for name, value in re.findall(
-                    r"\b([A-Za-z_][A-Za-z0-9_]*)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*;",
+                    r"\b([A-Za-z_][A-Za-z0-9_]*)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?|\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\})\s*;",
                     text,
                 )
             }
@@ -552,7 +553,7 @@ def plot_force_coefficients(case):
 
     history = read_force_history(path)
     time = history[:, 0]
-    scale = -2.0 / (RHO_INF * case.u_inf**2 * A_REF)
+    scale = 2.0 / (RHO_INF * case.u_inf**2 * A_REF)
     cd = scale * history[:, 1]
     cf = scale * history[:, 2]
     mask = time >= STATS_START_TIME

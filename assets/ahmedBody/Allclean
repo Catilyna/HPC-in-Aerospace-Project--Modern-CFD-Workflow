@@ -31,3 +31,6 @@ rm -f problemFaces
 rm -f system/domainParams system/layerParams
 rm -f system/meshParams
 #------------------------------------------------------------------------------
+
+# Diagnostic tables generated during preprocessing.
+rm -f report/layerCoverage.csv report/cellEstimate.csv
