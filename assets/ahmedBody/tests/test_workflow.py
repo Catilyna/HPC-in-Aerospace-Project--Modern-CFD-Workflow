@@ -44,12 +44,23 @@ class WorkflowTests(unittest.TestCase):
             fake = root / 'mpirun'
             fake.write_text('#!/bin/sh\nprintf "%s\\n" "$*"\nexit 17\n')
             fake.chmod(0o755)
-            env = dict(os.environ, PATH=f'{root}:{os.environ["PATH"]}')
+            env = dict(os.environ, PATH=f'{root}:{os.environ["PATH"]}', CFD_MPI_BIND_TO="core")
             result = shell('. ./workflowCommon.sh; wf_check_cores 4', root, env)
             self.assertEqual(result.returncode, 17)
             self.assertIn('--map-by core --bind-to core --nooversubscribe -np 4 true',
                           (root / 'log.mpiPreflight').read_text())
             self.assertNotEqual(shell('. ./workflowCommon.sh; wf_check_cores 1', root, env).returncode, 0)
+            env['CFD_MPI_BIND_TO'] = 'none'
+            result = shell('. ./workflowCommon.sh; wf_check_cores 4', root, env)
+            self.assertEqual(result.returncode, 17)
+            self.assertIn('--map-by core --bind-to none --nooversubscribe -np 4 true',
+                          (root / 'log.mpiPreflight').read_text())
+            result = shell('. ./workflowCommon.sh; nCores=4; wf_parallel log.solver foamRun', root, env)
+            self.assertEqual(result.returncode, 17)
+            self.assertIn('--map-by core --bind-to none --nooversubscribe -np 4 foamRun -parallel',
+                          (root / 'log.solver').read_text())
+            env['CFD_MPI_BIND_TO'] = 'invalid'
+            self.assertNotEqual(shell('. ./workflowCommon.sh; wf_check_cores 4', root, env).returncode, 0)
 
     def test_initial_fields_not_stale_phi(self):
         with tempfile.TemporaryDirectory() as d:

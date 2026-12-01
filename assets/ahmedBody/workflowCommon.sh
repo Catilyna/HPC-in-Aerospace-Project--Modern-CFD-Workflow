@@ -20,10 +20,17 @@ wf_run() (
         exit "$status"
     fi
 )
+# Keep the cluster default; allow an explicit override for virtualized hosts.
+wf_mpi() (
+    log=$1; shift
+    binding=${CFD_MPI_BIND_TO:-core}
+    case "$binding" in core|none) ;; *) wf_die 'CFD_MPI_BIND_TO must be core or none';; esac
+    wf_run "$log" mpirun --map-by core --bind-to "$binding" --nooversubscribe "$@"
+)
 wf_parallel() (
     log=$1; shift
     app=$1; shift
-    wf_run "$log" mpirun --map-by core --bind-to core --nooversubscribe -np "$nCores" "$app" -parallel "$@"
+    wf_mpi "$log" -np "$nCores" "$app" -parallel "$@"
 )
 wf_check_cores() (
     case "$1" in ''|*[!0-9]*) wf_die 'MPI rank count must be an integer';; esac
@@ -31,7 +38,7 @@ wf_check_cores() (
     command -v python3 >/dev/null || wf_die 'python3 is required for CPU topology detection'
     # On a multi-node allocation local CPU topology is not the global capacity.
     python3 pythonScripts/checkCores.py "$1" || exit 1
-    wf_run log.mpiPreflight mpirun --map-by core --bind-to core --nooversubscribe -np "$1" true
+    wf_mpi log.mpiPreflight -np "$1" true
 )
 wf_check_filesystem() (
     probe=$(mktemp -d .cfd-casecheck.XXXXXX) || exit 1

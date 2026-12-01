@@ -91,6 +91,11 @@ ranks and no background refinement. The preflight counts physical cores
 visible through CPU affinity and checks the actual MPI allocation using
 `--map-by core --bind-to core --nooversubscribe`. For multi-node Slurm jobs
 it relies on MPI's scheduler-aware allocation. Other launchers are not tested.
+If explicit core binding crashes inside a virtualized environment (e.g. Docker
+on macOS), run `export CFD_MPI_BIND_TO=none` before both `Allrun.pre` and
+`Allrun`. The default remains `core`; the physical-core check, core mapping
+and no-oversubscription policy remain active in either mode. Disabling binding
+can affect performance and does not guarantee per-rank CPU affinity.
 For Docker on macOS, use a case-sensitive Linux filesystem inside the container,
 not the shared macOS directory (`phi` and `Phi` must be distinct). Use a fresh
 case copy to avoid overwriting existing results.
