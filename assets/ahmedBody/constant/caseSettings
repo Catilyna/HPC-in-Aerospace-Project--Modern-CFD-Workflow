@@ -6,10 +6,6 @@
      \\/     M anipulation  |
 \*---------------------------------------------------------------------------*/
 
-flowVelocity 30;
-
-pressure 0;
-
-turbulentKE 0.5;
-
-turbulentOmega 0.5;
+// Compatibility dictionary: edit system/workflowParams, not this file.
+#include "${FOAM_CASE}/system/workflowParams"
+flowVelocity $referenceVelocity;

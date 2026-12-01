@@ -58,7 +58,7 @@ The workflow requires access to:
 
 - OpenFoam 14
 - Python 3, with the following libraries installed: `numpy`, `matplotlib`, `scipy`, `vtk`, `pathlib`, `io`
-- Latex compiler, with packages `inputenc`, `graphicx`, `geometry`, `caption`.
+- Optional LaTeX compiler (for PDF only), with packages `inputenc`, `graphicx`, `geometry`, `caption`.
 
 ## Running the workflow
 Before running the workflow please make sure that OpenFoam in loaded in the envroment and all the supporting utilities have been compiled and are available for use.
@@ -77,7 +77,55 @@ The complete workflow can be executed through the following commands:
 ./makePdf.sh
 ```
 
-The relevant parameters for the simulations may be setted in the `assets/ahmedBody/system/workflowParams` folder.
+Edit `assets/ahmedBody/system/workflowParams` before preprocessing. It is the
+single source of the free-stream speed (`referenceVelocity`), kinematic
+viscosity, reference pressure and initial turbulence. `constant/caseSettings`
+remains a compatibility include; the inlet, wall-layer utility, viscosity and
+force coefficients use the same values. Changing these settings requires a new
+case run, not just re-running post-processing.
+
+### MPI and case storage
+
+Use Open MPI with at least two ranks. `./Allrun.pre -c 4 -m S` requests four
+ranks and no background refinement. The preflight counts physical cores
+visible through CPU affinity and checks the actual MPI allocation using
+`--map-by core --bind-to core --nooversubscribe`. For multi-node Slurm jobs
+it relies on MPI's scheduler-aware allocation. Other launchers are not tested.
+For Docker on macOS, use a case-sensitive Linux filesystem inside the container,
+not the shared macOS directory (`phi` and `Phi` must be distinct). Use a fresh
+case copy to avoid overwriting existing results.
+
+### Cluster post-processing without LaTeX
+
+```bash
+./makePdf.sh --no-pdf       # generate images and plots only
+./makePdf.sh --images-only  # VTK images only
+./makePdf.sh --plots-only   # Matplotlib figures; VTK still needed for reading
+./makePdf.sh --pdf          # explicitly require LaTeX
+```
+
+With no options, PDF compilation is skipped with a warning if `pdflatex`
+is missing. Actual image/plot failures return non-zero and their logs remain.
+Matplotlib uses Agg and does not invoke LaTeX. VTK rendering still requires
+an OpenGL context (for VTK >= 9.4, e.g. EGL or OSMesa on a headless Linux node).
+Depending on the cluster setup, `VTK_DEFAULT_OPENGL_WINDOW=vtkEGLRenderWindow`
+or `vtkOSOpenGLRenderWindow` can select an installed backend; otherwise use
+`--plots-only` or generate the VTK images on a suitable workstation. Check
+`log.generateImages`, `log.generatePlots` and `log.pdflatex.*` for errors.
+
+### Wall-layer diagnostics
+
+After parallel meshing, `Allrun.pre` reads the `nSurfaceLayers` boundary cell
+field from time zero of the decomposed case. It prints area-weighted coverage
+for `body` and `legs` (at least one layer, all requested layers, mean count),
+and writes `report/layerCoverage.csv` and `report/images/layerCoverage.png`.
+The map uses face values, not point interpolation; Matplotlib draws two views
+without a graphics context. Generate the diagnostic before the solve to avoid
+losing the mesh-time field. If Python/VTK is unavailable on a compute node,
+use `--no-layer-report` or run `python3 pythonScripts/layerCoverage.py --target 5`
+from the decomposed case with the actual requested layer count. A diagnostic
+failure is reported but does not invalidate an otherwise valid mesh.
+
 
 ## Utilities
 
@@ -185,11 +233,16 @@ or lowering `minThickness`.
 `maxCells` is a hard upper limit for the generated mesh. Before meshing, the
 workflow estimates the final count from the generated domain volume, refinement
 box volume, STL surface area, refinement levels, transition width, and prism
-layer count. A conservative 25% margin is included, and the workflow rejects
+layer count. An adjustable safety multiplier (default 1.10, i.e. 10%) is included, and the workflow rejects
 incompatible requests before starting `snappyHexMesh`. The configured
 refinement and quality settings are otherwise left unchanged so the available
-budget is used as effectively as possible. The final `checkMesh` result is
-also checked as a safety net.
+budget is used as effectively as possible. The final `checkMesh` result is also checked as a safety net. The estimate
+adds only the *additional* refinement-box cells; the surface/layer term remains
+empirical (`cellEstimateSurfaceFactor`). Full-domain background refinement is
+an approximation of the configured refinement zone, and the surface and box
+contributions may overlap. The estimate is not a guaranteed upper bound.
+The actual mesh count, estimated count and signed relative error are recorded
+in `report/cellEstimate.csv` for calibration against several real runs.
 
 Note that the result of this utility is just an initial estimate. The local wall shear stress varies over the Ahmed body, and wherefore one fixed first-layer thickness cannot produce the target $y^+$ everywhere. After running the simulation, it is possible to calculate and inspect the actual wall-distance field with:
 
@@ -199,3 +252,16 @@ postProcess -func yPlus
 
 The mesh should then be adjusted if the resulting $y^+$ distribution is outside
 the range required by the selected wall treatment.
+
+### Regression tests (no OpenFOAM execution)
+
+```bash
+cd assets/ahmedBody
+python3 -m unittest discover -s tests -v
+```
+
+The tests exercise shell syntax, simulated MPI failures and CPU affinity,
+initial-field preparation, report modes with no LaTeX, cell-estimate arithmetic,
+and (with the report dependencies installed) VTK reading and layer coverage on a
+synthetic two-processor case plus reference-velocity detection. A real OpenFOAM
+14 mesh/solve and cluster job are still required for integration validation.

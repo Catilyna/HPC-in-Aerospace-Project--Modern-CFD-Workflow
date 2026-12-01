@@ -209,6 +209,7 @@ def setup_renderer():
     ren_win = vtk.vtkRenderWindow() # Create a render window to display the rendered scene
     ren_win.SetOffScreenRendering(1) # Enable off-screen rendering (we don't want to display the window on the screen, which we don't even have on Cineca)
     ren_win.AddRenderer(renderer) # Add the renderer to the render window
+    print("VTK render backend:", ren_win.GetClassName(), flush=True)
     ren_win.SetSize(IMG_W, IMG_H) # Set the size of the render window to the specified width and height (fullHD, as previously defined)
     return renderer, ren_win # Return the renderer and the render window for further use
 
@@ -532,6 +533,7 @@ def main():
         renderer.ResetCameraClippingRange()
         shoot(renderer, ren_win, actors, "ahmed_body_and_legs.png")
 
+    ren_win.Finalize()
     print("VTK offscreen rendering completed. Images saved to", IMG_DIR)
 
 

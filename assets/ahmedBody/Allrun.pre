@@ -1,24 +1,24 @@
 #!/bin/sh
-cd ${0%/*} || exit 1    # run from this directory
+cd "${0%/*}" || exit 1    # run from this directory
 
-# Source tutorial run functions
-. "$WM_PROJECT_DIR/bin/tools/RunFunctions"
 set -e
+. ./workflowCommon.sh
 
 usage () {
     exec 1>&2
-    while [ "$#" -ge 1 ]; do echo "$1"; shift; done
+    while [ "$#" -ge 1 ]; do wf_error "$1"; shift; done
     cat <<USAGE
 
 Usage: ${0##*/} [OPTIONS]
 options:
   -c | -cores <nCores>   number of cores in parallel run
   -h | -help             help
-  -m | -mesh <S|M|L|XL>  mesh size
-                         - S: small, 100k cells
-                         - M: medium, 1 M cells (default)
-                         - L: large, 4.5M cells
+  -m | -mesh <S|M|L>  mesh size
+                         - S: no background refinement
+                         - M: one background refinement pass
+                         - L: two background refinement passes
   maxCells is read from system/workflowParams and is a hard upper limit
+  --no-layer-report     skip optional Python layer diagnostics
   -d | -display          reconstruct and display the final mesh in ParaView
 
 Runs the ${PWD##*/} simulation
@@ -34,8 +34,7 @@ refineBackgroundMesh () {
     _r=0
     while [ $_r -lt "$_nRefine" ]
     do
-        echo "Refining the background mesh"
-        runParallel -a refineMesh -overwrite
+        wf_parallel "log.refineMesh.$_r" refineMesh -overwrite
         _r=$(( _r + 1 ))
     done
 }
@@ -54,33 +53,17 @@ readKeyword () {
 
     if ! _value=$(foamDictionary -entry "$_entry" -value "$_file")
     then
-        echo "Unable to read '$_entry' from '$_file'" >&2
+        wf_error "Unable to read '$_entry' from '$_file'"
         return 1
     fi
 
     if [ -z "$_value" ]
     then
-        echo "Entry '$_entry' in '$_file' must not be empty" >&2
+        wf_error "Entry '$_entry' in '$_file' must not be empty"
         return 1
     fi
 
     printf '%s\n' "$_value"
-}
-
-checkCores () {
-    case "$1" in
-        ''|*[!0-9]*|0)
-            echo "Number of cores must be a positive integer: '$1'" >&2
-            return 1
-            ;;
-    esac
-
-    _availableCores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
-    if [ "$1" -gt "$_availableCores" ]
-    then
-        echo "Number of cores ($1) exceeds the available processors ($_availableCores)" >&2
-        return 1
-    fi
 }
 
 checkPositiveInteger () {
@@ -88,7 +71,7 @@ checkPositiveInteger () {
     _value="$2"
     case "$_value" in
         ''|*[!0-9]*|0)
-            echo "$_name must be a positive integer: '$_value'" >&2
+            wf_error "$_name must be a positive integer: '$_value'"
             return 1
             ;;
     esac
@@ -99,7 +82,7 @@ checkNonNegativeInteger () {
     _value="$2"
     case "$_value" in
         ''|*[!0-9]*)
-            echo "$_name must be a non-negative integer: '$_value'" >&2
+            wf_error "$_name must be a non-negative integer: '$_value'"
             return 1
             ;;
     esac
@@ -113,11 +96,11 @@ checkCellBudget () {
             if (NF != 3 || $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ ||
                 $3 !~ /^[0-9]+$/ || $1 == 0 || $2 == 0 || $3 == 0)
                 exit 1
-            print $1 * $2 * $3
+            printf "%.0f\n", $1 * $2 * $3
         }')
     if [ "$?" -ne 0 ] || [ -z "$_backgroundCells" ]
     then
-        echo "Unable to determine the background cell count from system/domainParams" >&2
+        wf_error "Unable to determine the background cell count from system/domainParams"
         return 1
     fi
 
@@ -134,6 +117,7 @@ checkCellBudget () {
     checkPositiveInteger nCellsBetweenLevels "$_transitionCells" || return 1
     checkNonNegativeInteger nSurfaceLayers "$_nLayers" || return 1
 
+    # Full-domain refinement is a conservative approximation to the configured zone.
     _requiredCells=$_backgroundCells
     _r=0
     while [ "$_r" -lt "$nRefine" ]
@@ -142,6 +126,8 @@ checkCellBudget () {
         _r=$(( _r + 1 ))
     done
 
+    _surfaceFactor=$(readKeyword cellEstimateSurfaceFactor "$workflowDict")
+    _margin=$(readKeyword cellEstimateMargin "$workflowDict")
     _estimate=$(
         awk -v base="$_requiredCells" \
             -v domain="$_domainVolume" \
@@ -150,42 +136,44 @@ checkCellBudget () {
             -v surfaceLevel="$_surfaceLevel" \
             -v regionLevel="$_regionLevel" \
             -v transition="$_transitionCells" \
-            -v layers="$_nLayers" '
+            -v layers="$_nLayers" \
+            -v factor="$_surfaceFactor" -v margin="$_margin" '
             BEGIN {
                 if (base <= 0 || domain <= 0 || box < 0 || area <= 0 ||
                     surfaceLevel < 0 || regionLevel < 0 ||
-                    transition <= 0 || layers < 0)
+                    transition <= 0 || layers < 0 || box > domain || factor < 0 || margin < 1)
                     exit 1
                 baseVolume = domain / base
                 cellLength = baseVolume ^ (1 / 3)
                 fineLength = cellLength / (2 ^ surfaceLevel)
-                boxCells = (box / baseVolume) * (8 ^ regionLevel)
+                # Only count additional cells in the refined box.
+                boxCells = (box / baseVolume) * (8 ^ regionLevel - 1)
                 surfaceFootprint = area / (fineLength ^ 2)
                 surfaceCells = surfaceFootprint * (2 * transition + 1)
                 layerCells = surfaceFootprint * layers
-                estimate = (base + boxCells + 0.55 * (surfaceCells + layerCells)) * 1.10
+                estimate = (base + boxCells + factor * (surfaceCells + layerCells)) * margin
                 printf "%.0f\n", estimate
             }')
     if [ "$?" -ne 0 ] || ! checkPositiveInteger "Estimated cell count" "$_estimate"
     then
-        echo "Unable to estimate the final cell count from the generated mesh parameters" >&2
+        wf_error "Unable to estimate the final cell count from the generated mesh parameters"
         return 1
     fi
 
     if [ "$maxCells" -lt "$_estimate" ]
     then
-        echo "maxCells ($maxCells) is incompatible with the estimated final mesh" >&2
-        echo "Estimated final cell count before snappyHexMesh: $_estimate" >&2
+        wf_error "maxCells ($maxCells) is incompatible with the estimated final mesh"
+        wf_error "Estimated final cell count before snappyHexMesh: $_estimate"
         return 1
     fi
 
     if [ "$maxCells" -lt "$nCores" ]
     then
-        echo "maxCells ($maxCells) must be at least nCores ($nCores)" >&2
+        wf_error "maxCells ($maxCells) must be at least nCores ($nCores)"
         return 1
     fi
 
-    echo "Cell budget: max $maxCells, estimated final count $_estimate"
+    wf_info "Cell budget: max $maxCells, estimated final count $_estimate"
 }
 
 checkLayerThickness () {
@@ -201,15 +189,15 @@ checkLayerThickness () {
                 exit 1
         }'
     then
-        echo "Layer thickness check passed: requested total $_totalThickness m meets minThickness $_minimumThickness m"
+        wf_info "Layer thickness check passed: requested total $_totalThickness m meets minThickness $_minimumThickness m"
     else
         _status=$?
         if [ "$_status" -eq 1 ]
         then
-            echo "Incompatible layer thickness: requested total $_totalThickness m is below minThickness $_minimumThickness m" >&2
-            echo "Increase the requested layer thickness or lower addLayersControls/minThickness in system/snappyHexMeshDict." >&2
+            wf_error "Incompatible layer thickness: requested total $_totalThickness m is below minThickness $_minimumThickness m"
+            wf_error "Increase the requested layer thickness or lower addLayersControls/minThickness in system/snappyHexMeshDict."
         else
-            echo "Unable to validate layer thickness: totalLayerThickness and minThickness must be positive numeric values." >&2
+            wf_error "Unable to validate layer thickness: totalLayerThickness and minThickness must be positive numeric values."
         fi
         return 1
     fi
@@ -219,17 +207,22 @@ checkFinalCellCount () {
     _actualCells=$(awk '$1 == "cells:" {print $2; exit}' log.checkMesh)
     if ! checkPositiveInteger "Final cell count" "$_actualCells"
     then
-        echo "Unable to read the final cell count from log.checkMesh" >&2
+        wf_error "Unable to read the final cell count from log.checkMesh"
         return 1
     fi
 
     if [ "$_actualCells" -gt "$maxCells" ]
     then
-        echo "Generated mesh has $_actualCells cells, exceeding maxCells ($maxCells)" >&2
+        wf_error "Generated mesh has $_actualCells cells, exceeding maxCells ($maxCells)"
         return 1
     fi
 
-    echo "Generated mesh has $_actualCells cells (maximum $maxCells)"
+    wf_info "Generated mesh has $_actualCells cells (maximum $maxCells)"
+    _error=$(awk -v est="$_estimate" -v real="$_actualCells" 'BEGIN {printf "%.2f", 100*(est-real)/real}')
+    wf_info "Cell estimate relative error: $_error% (positive = overestimate)"
+    mkdir -p report
+    printf 'estimated,actual,error_percent,background_refinements,surface_level,region_level\n%s,%s,%s,%s,%s,%s\n' \
+        "$_estimate" "$_actualCells" "$_error" "$nRefine" "$_surfaceLevel" "$_regionLevel" > report/cellEstimate.csv
 }
 
 
@@ -245,10 +238,8 @@ kinematicViscosity=$(readKeyword kinematicViscosity "$workflowDict")
 skinFrictionCoefficient=$(readKeyword skinFrictionCoefficient "$workflowDict")
 nSurfaceLayers=$(readKeyword nSurfaceLayers "$workflowDict")
 expansionRatio=$(readKeyword expansionRatio "$workflowDict")
-display=false;
-checkNonNegativeInteger nRefine "$nRefine" || usage
-checkPositiveInteger maxCells "$maxCells" || usage
-checkCores "$nCores" || usage
+display=false
+layerReport=true
 
 while [ "$#" -gt 0 ]
 do
@@ -256,9 +247,7 @@ do
    -c | -cores)
       [ "$#" -ge 2 ] || usage "'$1' option requires an argument"
       nCores=$2
-      checkCores "$2" || usage
       shift 2
-      setKeyword numberOfSubdomains "$nCores" system/decomposeParDict
       ;;
 
    -h | -help)
@@ -276,6 +265,10 @@ do
           *)  usage "Invalid argument '$mesh' to -m|-mesh <S|M|L>." ;;
       esac
       ;;
+   --no-layer-report)
+      layerReport=false
+      shift
+      ;;
    -d | -display)
       display=true
       shift
@@ -287,20 +280,23 @@ do
       usage "Invalid option '$1'"
       ;;
    *)
-      break
+      usage "Unexpected argument: $1"
       ;;
     esac
 done
 
 checkNonNegativeInteger nRefine "$nRefine" || usage
 checkPositiveInteger maxCells "$maxCells" || usage
-checkCores "$nCores" || usage
-
-
-[ ! -d 0 ] && cp -r 0.orig 0
+wf_check_filesystem
+# Do not overwrite or silently reuse old results.
+for old in 0 processor[0-9]* processors[0-9]* constant/polyMesh log.blockMesh; do
+    [ ! -e "$old" ] || wf_die "Existing $old; use a fresh case copy (or Allclean after backup)."
+done
+wf_check_cores "$nCores"
+wf_prepare_initial
 
 #- calculate the wall-layer parameters from the workflow input dictionary
-runApplication calculateWallLayers \
+wf_run log.calculateWallLayers calculateWallLayers \
     "$targetYPlus" \
     "$referenceVelocity" \
     "$kinematicViscosity" \
@@ -308,50 +304,57 @@ runApplication calculateWallLayers \
     "$nSurfaceLayers" \
     "$expansionRatio"
 
-#- reject layer settings that cannot meet the configured minimum thickness
-checkLayerThickness || exit 1
-
 #- validate STL geometry before proceeding with the workflow
-runApplication surfaceCheck constant/geometry/ahmedBody.stl
+wf_run log.surfaceCheck surfaceCheck constant/geometry/ahmedBody.stl
 
 #- extract STL dimensions
-runApplication getStlDim constant/geometry/ahmedBody.stl "$backgroundMeshSize"
+wf_run log.getStlDim getStlDim constant/geometry/ahmedBody.stl "$backgroundMeshSize"
+
+# snappyHexMeshDict includes BOTH generated dictionaries.
+checkLayerThickness || exit 1
 
 #- reject cell budgets that cannot accommodate the requested background mesh
 checkCellBudget || exit 1
 
-#- let snappyHexMesh use the full budget for refinement while retaining all
-#- configured quality controls
-setKeyword maxGlobalCells "$maxCells" system/snappyHexMeshDict
-setKeyword maxLocalCells "$maxCells" system/snappyHexMeshDict
-
 #- create the background mesh
-runApplication blockMesh
+wf_run log.blockMesh blockMesh
 
 #- generate the .eMesh file
-runApplication surfaceFeatures
+wf_run log.surfaceFeatures surfaceFeatures
 
 #- set number of subdomains
 setKeyword numberOfSubdomains "$nCores" system/decomposeParDict;
 
 #- decompose the background domain for parallel calculation
-runApplication decomposePar -copyZero
+wf_run log.decomposePar decomposePar -copyZero
 
 #- refine the decomposed background mesh in parallel
 refineBackgroundMesh "$nRefine"
 
 #- mesh in parallel (overwrites by default)
-runParallel snappyHexMesh
+wf_parallel log.snappyHexMesh snappyHexMesh
     
 # clean unused files
 rm -rf cellLevel level0Edge pointLevel surfaceIndex \
    sets constant/extendedFeatureEdgeMesh
     
-runParallel checkMesh
+wf_parallel log.checkMesh checkMesh
+# checkMesh may return zero even if quality checks fail.
+grep -q '^Mesh OK\.' log.checkMesh || wf_die 'Mesh quality checks failed; see log.checkMesh'
 checkFinalCellCount
+
+if $layerReport; then
+    if wf_run log.layerCoverage python3 pythonScripts/layerCoverage.py --target "$nSurfaceLayers"; then
+        wf_info "Layer coverage (area-weighted):"
+        cat report/layerCoverage.csv
+    else
+        wf_warn 'Layer coverage report unavailable; mesh remains usable. See log.layerCoverage.'
+    fi
+fi
 
 if $display
 then
-    runApplication reconstructPar -constant 
+    wf_run log.reconstructParMesh reconstructPar -constant -noFields
     paraFoam -builtin
 fi
+wf_done "Pre-processing completed"

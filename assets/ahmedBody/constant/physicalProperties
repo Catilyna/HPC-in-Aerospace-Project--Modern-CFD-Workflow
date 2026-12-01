@@ -15,6 +15,8 @@ FoamFile
 
 viscosityModel  constant;
 
-nu              [0 2 -1 0 0 0 0] 1.5e-05;
+#include "${FOAM_CASE}/system/workflowParams"
+
+nu              [0 2 -1 0 0 0 0] $kinematicViscosity;
 
 // ************************************************************************* //

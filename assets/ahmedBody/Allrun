@@ -1,46 +1,24 @@
 #!/bin/sh
-cd ${0%/*} || exit 1    # Run from this directory
+cd "${0%/*}" || exit 1
 set -e
+. ./workflowCommon.sh
+wf_check_filesystem
+nCores=$(foamDictionary -entry numberOfSubdomains -value system/decomposeParDict)
+wf_check_cores "$nCores"
 
-# Source tutorial run functions
-. $WM_PROJECT_DIR/bin/tools/RunFunctions
+# Allrun.pre prepares/decomposes the initial fields before mesh refinement.
+# Do not decompose the reconstructed background mesh a second time.
+i=0
+while [ "$i" -lt "$nCores" ]; do
+    for field in U p k omega nut; do
+        [ -f "processor$i/0/$field" ] || wf_die "Missing processor$i/0/$field; run Allrun.pre in a fresh case"
+    done
+    i=$((i + 1))
+done
+[ ! -e log.foamRun ] || wf_die 'Solver log already exists; use a fresh case for this workflow'
 
-# rename the log file for reconstructPar.log to reconstructParMesh.log
-# otherwise the reconstructPar utility will not run
-# If it is not found, skip the renaming step (no need to rename)
-if [ -f log.reconstructPar ]; then
-    mv log.reconstructPar log.reconstructParMesh
-fi
-
-
-# extract mesh from archive to skip mesh generation
-#tar xzf constant/polyMesh.tgz -C constant/
-
-echo "------------------------------------"
-printf "Copying initial conditions and \ndecomposing the domain\n"
-echo "------------------------------------"
-[ ! -d 0 ] && cp -r 0.orig 0 && decomposePar -fields
-printf "\n"
-
-echo "------------------------------------"
-echo "Running the simulation"
-echo "------------------------------------"
-runParallel potentialFoam 
-runParallel foamRun 
-printf "\n"
-
-echo "------------------------------------"
-echo "Reconstructing final results"
-echo "------------------------------------"
-runApplication reconstructPar
-printf "\n"
-
-echo "------------------------------------"
-echo "Executing post-processing"
-echo "------------------------------------"
-runApplication foamPostProcess -latestTime -func vorticity
-printf "\n"
-
-echo "Simulation completed successfully."
-
-#---------
+wf_parallel log.potentialFoam potentialFoam -initialiseUBCs
+wf_parallel log.foamRun foamRun
+wf_run log.reconstructPar reconstructPar -latestTime
+wf_run log.foamPostProcess foamPostProcess -latestTime -func vorticity
+wf_done 'Simulation completed successfully'

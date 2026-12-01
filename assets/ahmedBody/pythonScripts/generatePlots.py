@@ -33,6 +33,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+plt.rcParams["text.usetex"] = False
 import matplotlib.tri as mtri
 import numpy as np
 import vtk
@@ -314,7 +315,7 @@ def detect_u_inf():
             definitions = {
                 name: value
                 for name, value in re.findall(
-                    r"\b([A-Za-z_][A-Za-z0-9_]*)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*;",
+                    r"\b([A-Za-z_][A-Za-z0-9_]*)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?|\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\})\s*;",
                     text,
                 )
             }

@@ -26,8 +26,17 @@ nCellsBetweenLevels       3;
 // Wall-layer target dimensionless wall distance.
 targetYPlus               50;
 
-// Representative external-flow velocity [m/s].
+// Empirical cell estimate parameters; calibrate against report/cellEstimate.csv.
+cellEstimateSurfaceFactor 0.55;
+cellEstimateMargin        1.10;
+
+// Free-stream and wall-layer reference velocity [m/s].
 referenceVelocity         30;
+
+// Initial/reference pressure and turbulence.
+pressure                  0;
+turbulentKE               0.5;
+turbulentOmega            0.5;
 
 // Fluid kinematic viscosity [m2/s].
 kinematicViscosity        1.5e-05;
