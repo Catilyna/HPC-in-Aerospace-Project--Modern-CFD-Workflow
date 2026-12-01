@@ -123,6 +123,7 @@ checkCellBudget () {
 
     _domainVolume=$(readKeyword domainVolume system/domainParams)
     _refinementBoxVolume=$(readKeyword refinementBoxVolume system/domainParams)
+    _boundingBoxVolume=$(readKeyword boundingBoxVolume system/domainParams)
     _surfaceArea=$(readKeyword surfaceArea system/domainParams)
     _surfaceLevel=$(readKeyword surfaceRefinementLevel "$workflowDict")
     _regionLevel=$(readKeyword regionRefinementLevel "$workflowDict")
@@ -146,24 +147,35 @@ checkCellBudget () {
         awk -v base="$_requiredCells" \
             -v domain="$_domainVolume" \
             -v box="$_refinementBoxVolume" \
+            -v boundingBox="$_boundingBoxVolume" \
             -v area="$_surfaceArea" \
             -v surfaceLevel="$_surfaceLevel" \
             -v regionLevel="$_regionLevel" \
+            -v backgroundRefinement="$nRefine" \
             -v transition="$_transitionCells" \
             -v layers="$_nLayers" '
             BEGIN {
-                if (base <= 0 || domain <= 0 || box < 0 || area <= 0 ||
-                    surfaceLevel < 0 || regionLevel < 0 ||
+                if (base <= 0 || domain <= 0 || box < 0 || box > domain ||
+                    boundingBox < 0 || boundingBox > box || area <= 0 ||
+                    surfaceLevel < 0 || regionLevel < 0 || backgroundRefinement < 0 ||
                     transition <= 0 || layers < 0)
                     exit 1
+                # refineMesh has already applied backgroundRefinement levels.
+                # Snappy refinement levels are targets relative to level 0,
+                # so only the remaining levels add cells here.
+                effectiveSurfaceLevel = surfaceLevel - backgroundRefinement
+                if (effectiveSurfaceLevel < 0) effectiveSurfaceLevel = 0
+                effectiveRegionLevel = regionLevel - backgroundRefinement
+                if (effectiveRegionLevel < 0) effectiveRegionLevel = 0
                 baseVolume = domain / base
                 cellLength = baseVolume ^ (1 / 3)
-                fineLength = cellLength / (2 ^ surfaceLevel)
-                boxCells = (box / baseVolume) * (8 ^ regionLevel)
+                fineLength = cellLength / (2 ^ effectiveSurfaceLevel)
+                backgroundCellsOutsideBox = base - (box / baseVolume)
+                fluidBoxCells = ((box - boundingBox) / baseVolume) * (8 ^ effectiveRegionLevel)
                 surfaceFootprint = area / (fineLength ^ 2)
                 surfaceCells = surfaceFootprint * (2 * transition + 1)
                 layerCells = surfaceFootprint * layers
-                estimate = (base + boxCells + 0.55 * (surfaceCells + layerCells)) * 1.10
+                estimate = (backgroundCellsOutsideBox + fluidBoxCells + (surfaceCells + layerCells))
                 printf "%.0f\n", estimate
             }')
     if [ "$?" -ne 0 ] || ! checkPositiveInteger "Estimated cell count" "$_estimate"

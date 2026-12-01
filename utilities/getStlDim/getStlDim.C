@@ -123,10 +123,15 @@ int main(int argc, char *argv[]) {
   const double refBoxZMin = std::max(d.zMin, bb.min().z());
   const double refBoxZMax = std::min(d.zMax, bb.max().z() + 0.35 * Lz);
 
+  const scalar boundingBoxVolume = Lx * Ly * Lz;
+
+
+
   OFstream os("system/domainParams");
   os << "xMin " << d.xMin << ";" << nl << "xMax " << d.xMax << ";" << nl
      << "yMin " << d.yMin << ";" << nl << "yMax " << d.yMax << ";" << nl
      << "zMin " << d.zMin << ";" << nl << "zMax " << d.zMax << ";" << nl
+     << "boundingBoxVolume " << boundingBoxVolume << ";" << nl
      << "nCells (" << xNumCell << " " << yNumCell << " " << zNumCell << ");"
      << endl;
 

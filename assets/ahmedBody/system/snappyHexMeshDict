@@ -53,8 +53,8 @@ geometry
 
 castellatedMeshControls
 {
-    maxLocalCells   100000;
-    maxGlobalCells  2000000;
+    maxLocalCells   8000000;
+    maxGlobalCells  8000000;
     minRefinementCells 10;
     maxLoadUnbalance 0.1;
     nCellsBetweenLevels $nCellsBetweenLevels;
@@ -135,9 +135,9 @@ writeFlags      ( scalarLevels layerFields );
 
 mergeTolerance  1e-06;
 
-maxGlobalCells  4000000;
+maxGlobalCells  8000000;
 
-maxLocalCells   4000000;
+maxLocalCells   8000000;
 
 
 // ************************************************************************* //

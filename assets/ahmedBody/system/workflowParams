@@ -1,44 +1,36 @@
 /*--------------------------------*- C++ -*----------------------------------*\
- =========                |
- \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-  \    /   O peration     | Website:  https://openfoam.org
-   \  /    A nd           | Version:  14                                       
-    \/     M anipulation  |
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\  /    A nd           | Version:  14
+     \\/     M anipulation  |
 \*---------------------------------------------------------------------------*/
 
-// Background mesh target cell size [m].
-backgroundMeshSize       0.07;
+backgroundMeshSize 0.10;
 
-// Number of background mesh refinement passes: 0=S, 1=M, 2=L.
-nRefine                   0;
+nRefine         1;
 
-// Number of MPI subdomains. It must not exceed the available processors.
-nCores                    6;
+nCores          4;
 
-// Hard upper limit for the final mesh cell count.
-maxCells                  4000000;
+maxCells        8000000;
 
-// Refinement controls used by snappyHexMesh and its preflight estimate.
-surfaceRefinementLevel    4;
-regionRefinementLevel     3;
-nCellsBetweenLevels       3;
+surfaceRefinementLevel 4;
 
-// Wall-layer target dimensionless wall distance.
-targetYPlus               50;
+regionRefinementLevel 4;
 
-// Representative external-flow velocity [m/s].
-referenceVelocity         30;
+nCellsBetweenLevels 4;
 
-// Fluid kinematic viscosity [m2/s].
-kinematicViscosity        1.5e-05;
+targetYPlus     50;
 
-// Representative skin-friction coefficient [-].
-skinFrictionCoefficient   0.003;
+referenceVelocity 30;
 
-// Number of prism layers.
-nSurfaceLayers            5;
+kinematicViscosity 1.5e-05;
 
-// Ratio between successive layer thicknesses [-], must be greater than 1.
-expansionRatio            1.2;
+skinFrictionCoefficient 0.003;
+
+nSurfaceLayers  10;
+
+expansionRatio  1.2;
+
 
 // ************************************************************************* //
