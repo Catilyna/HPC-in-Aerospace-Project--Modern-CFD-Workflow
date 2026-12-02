@@ -6,9 +6,9 @@
      \\/     M anipulation  |
 \*---------------------------------------------------------------------------*/
 
-backgroundMeshSize 0.10;
+backgroundMeshSize 0.18;
 
-nRefine         1;
+nRefine         2;
 
 nCores          4;
 
@@ -20,7 +20,7 @@ regionRefinementLevel 4;
 
 nCellsBetweenLevels 4;
 
-targetYPlus     50;
+targetYPlus     20;
 
 referenceVelocity 30;
 
@@ -28,9 +28,9 @@ kinematicViscosity 1.5e-05;
 
 skinFrictionCoefficient 0.003;
 
-nSurfaceLayers  10;
+nSurfaceLayers  8;
 
-expansionRatio  1.2;
+expansionRatio  1.12;
 
 
 // ************************************************************************* //
