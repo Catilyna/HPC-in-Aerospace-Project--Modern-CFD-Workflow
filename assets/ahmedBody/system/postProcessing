@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------------------
 // Post-processing function objects, arranged to reproduce the figures of
 // Tunay, Sahin & Ozbolat, Exp. Therm. Fluid Sci. 57 (2014) 165-176.
+// Solver residuals are written directly by OpenFOAM's residuals function object.
 //
 // Coordinate convention of THIS case: x streamwise, z VERTICAL, y spanwise,
 // vertical symmetry plane y = 0.17 (body centreline).  The paper's (x, y, z)
@@ -14,6 +15,8 @@
 //                      zBot (about -0.19), not at z = 0
 //     x = xRear + (x/H)*H        z = zBot + (paper y/H)*H
 // ---------------------------------------------------------------------------
+
+#includeFunc residuals(name=residuals, fields=(p U k omega))
 
 // Time-averaged fields are written once with the final solution.
 fieldAverage1
