@@ -1,0 +1,65 @@
+name: CFD numerical validation
+on:
+  push:
+    branches: [testing/cfd-validation]
+  workflow_dispatch:
+    inputs:
+      iterations:
+        description: Maximum steady-state iterations
+        type: choice
+        options: ['200', '1000', '1500']
+        default: '200'
+permissions:
+  contents: read
+jobs:
+  validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      MAX_ITERATIONS: ${{ inputs.iterations || '200' }}
+      FOAM_IMAGE: microfluidica/openfoam@sha256:8908b25bc4258faa306fb1a2b4b993905f84b16ffd1217dcbfe9ec9b1dd99a98
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test numerical evidence parser
+        run: python3 -m unittest discover -s testing -p test_cfd_results.py -v
+      - name: Record environment
+        run: |
+          set -o pipefail
+          mkdir -p cfd-evidence
+          git rev-parse HEAD > cfd-evidence/revision.log
+          docker pull "$FOAM_IMAGE" 2>&1 | tee cfd-evidence/image-pull.log
+          docker image inspect "$FOAM_IMAGE" --format '{{json .RepoDigests}} {{.Architecture}}' > cfd-evidence/image.log
+      - name: Run numerical case in disposable checkout
+        run: |
+          set -o pipefail
+          work=$(mktemp -d)
+          trap 'sudo rm -rf -- "$work"' EXIT
+          git archive HEAD | tar -xf - -C "$work"
+          status=0
+          docker run --rm --user 0:0 --entrypoint /bin/bash \
+            -e MAX_ITERATIONS -e OMPI_ALLOW_RUN_AS_ROOT=1 -e OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
+            -v "$work:/work" -w /work "$FOAM_IMAGE" \
+            /work/testing/cfd_case.sh 2>&1 | tee cfd-evidence/docker.log || status=$?
+          case_dir="$work/assets/ahmedBody"
+          sudo find "$case_dir" -maxdepth 1 -type f -name 'log.*' -exec cp {} cfd-evidence/ \;
+          for name in forceCoeffs yPlus; do
+            if [ -d "$case_dir/postProcessing/$name" ]; then
+              sudo cp -r "$case_dir/postProcessing/$name" cfd-evidence/
+            fi
+          done
+          sudo chown -R "$(id -u):$(id -g)" cfd-evidence
+          exit "$status"
+      - name: Evaluate numerical evidence
+        run: |
+          python3 testing/check_cfd_results.py cfd-evidence "$MAX_ITERATIONS"
+          cat cfd-evidence/cfd-summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: cfd-validation-S-${{ env.MAX_ITERATIONS }}
+          path: cfd-evidence/
+          if-no-files-found: error
+          retention-days: 14
