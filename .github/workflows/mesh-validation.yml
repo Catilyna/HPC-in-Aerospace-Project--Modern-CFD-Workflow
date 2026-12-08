@@ -1,0 +1,82 @@
+name: Mesh validation
+on:
+  push:
+    branches: [testing/mesh-validation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mesh:
+    name: Mesh ${{ matrix.size }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [S, M, L]
+    env:
+      MESH_SIZE: ${{ matrix.size }}
+      # Same image digest as the successful OpenFOAM integration run.
+      FOAM_IMAGE: microfluidica/openfoam@sha256:8908b25bc4258faa306fb1a2b4b993905f84b16ffd1217dcbfe9ec9b1dd99a98
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Record environment
+        run: |
+          set -o pipefail
+          mkdir -p mesh-evidence
+          git rev-parse HEAD > mesh-evidence/revision.log
+          docker pull "$FOAM_IMAGE" 2>&1 | tee mesh-evidence/image-pull.log
+          docker image inspect "$FOAM_IMAGE" --format '{{json .RepoDigests}} {{.Architecture}}' > mesh-evidence/image.log
+      - name: Run original meshing workflow in a disposable checkout
+        run: |
+          set -o pipefail
+          work=$(mktemp -d)
+          trap 'sudo rm -rf -- "$work"' EXIT
+          git archive HEAD | tar -xf - -C "$work"
+          status=0
+          docker run --rm --user 0:0 --entrypoint /bin/bash \
+            -e MESH_SIZE -e OMPI_ALLOW_RUN_AS_ROOT=1 -e OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
+            -v "$work:/work" -w /work "$FOAM_IMAGE" \
+            /work/testing/mesh_case.sh 2>&1 | tee mesh-evidence/docker.log || status=$?
+          sudo find "$work/assets/ahmedBody" -maxdepth 1 -type f -name 'log.*' -exec cp {} mesh-evidence/ \;
+          sudo chown -R "$(id -u):$(id -g)" mesh-evidence
+          exit "$status"
+      - name: Evaluate mesh or budget rejection
+        if: always()
+        run: |
+          mkdir -p mesh-evidence
+          python3 testing/check_mesh_results.py evaluate "$MESH_SIZE" mesh-evidence
+      - name: Upload mesh evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: mesh-validation-${{ matrix.size }}
+          path: mesh-evidence/
+          if-no-files-found: error
+          retention-days: 14
+  comparison:
+    needs: mesh
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Download individual evidence
+        uses: actions/download-artifact@v7
+        with:
+          pattern: mesh-validation-*
+          path: mesh-results
+      - name: Generate comparative report
+        run: |
+          mkdir -p comparison
+          python3 testing/check_mesh_results.py compare mesh-results comparison
+      - name: Upload comparison
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: mesh-comparison
+          path: comparison/
+          retention-days: 14
