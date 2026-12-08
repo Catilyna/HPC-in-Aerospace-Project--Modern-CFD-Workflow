@@ -1,0 +1,54 @@
+name: OpenFOAM integration
+on:
+  push:
+    branches: [testing/openfoam-integration]
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: 'Highest stage to run (includes earlier stages)'
+        type: choice
+        options: [utilities, mesh, solver]
+        default: utilities
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      FOAM_IMAGE: microfluidica/openfoam:14
+      TEST_STAGE: ${{ github.event_name == 'push' && 'mesh' || inputs.stage }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Record revision and pull image
+        run: |
+          set -o pipefail
+          mkdir -p ci-evidence
+          git log -1 --format='%H %s' | tee ci-evidence/revision.log
+          printf 'Stage: %s\n' "$TEST_STAGE" | tee ci-evidence/stage.log
+          docker pull "$FOAM_IMAGE" 2>&1 | tee ci-evidence/image-pull.log
+          docker image inspect "$FOAM_IMAGE" --format '{{json .RepoDigests}} {{.Architecture}}' | tee ci-evidence/image.log
+      - name: Run OpenFOAM checks in a disposable checkout
+        run: |
+          set -o pipefail
+          work=$(mktemp -d)
+          trap 'sudo rm -rf -- "$work"' EXIT
+          git archive HEAD | tar -xf - -C "$work"
+          status=0
+          docker run --rm --user 0:0 --entrypoint /bin/bash \
+            -e TEST_STAGE -e OMPI_ALLOW_RUN_AS_ROOT=1 -e OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
+            -v "$work:/work" -w /work "$FOAM_IMAGE" \
+            -c 'if ! command -v python3 >/dev/null; then apt-get update && apt-get install -y --no-install-recommends python3 || exit 1; fi; exec bash /work/testing/openfoam_checks.sh' 2>&1 | tee ci-evidence/openfoam.log || status=$?
+          # Preserve diagnostic logs even on failure. Never upload mesh or fields.
+          sudo find "$work/assets/ahmedBody" -maxdepth 1 -type f -name 'log.*' -exec cp {} ci-evidence/ \;
+          sudo chown -R "$(id -u):$(id -g)" ci-evidence
+          exit "$status"
+      - name: Upload integration evidence
+        uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: openfoam-integration-${{ env.TEST_STAGE }}
+          path: ci-evidence/
+          retention-days: 14
