@@ -1,0 +1,74 @@
+name: CFD source and regression tests
+on:
+  push:
+    branches: [main, testing/github-actions]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check Python and shell syntax
+        run: |
+          set -o pipefail
+          python3 testing/check_sources.py 2>&1 | tee source-checks.log
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: source-checks
+          path: source-checks.log
+          retention-days: 14
+  regression-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      MPLBACKEND: Agg
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install post-processing dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-numpy python3-scipy python3-matplotlib python3-vtk9
+      - name: Run regression tests (no OpenFOAM required)
+        run: |
+          set -o pipefail
+          /usr/bin/python3 - <<'PYTEST' 2>&1 | tee regression-tests.log
+          import sys
+          import unittest
+          suite = unittest.defaultTestLoader.discover('testing', pattern='test_*.py')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          sys.exit(not (result.wasSuccessful() and result.testsRun >= 8 and not result.skipped))
+          PYTEST
+      - name: Known coefficient sign regression (non-blocking)
+        id: force-sign
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          /usr/bin/python3 testing/diagnostic_force_sign.py 2>&1 | tee force-sign.log
+      - name: Summarise diagnostic status
+        if: always()
+        env:
+          DIAGNOSTIC_OUTCOME: ${{ steps.force-sign.outcome }}
+        run: |
+          echo "Coefficient sign diagnostic: $DIAGNOSTIC_OUTCOME (non-blocking)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$DIAGNOSTIC_OUTCOME" = failure ]; then
+            echo '::warning::Coefficient sign diagnostic failed; inspect force-sign.log.'
+          fi
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: regression-tests
+          path: |
+            regression-tests.log
+            force-sign.log
+          retention-days: 14
