@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 60
     env:
       FOAM_IMAGE: microfluidica/openfoam:14
-      TEST_STAGE: ${{ github.event_name == 'push' && 'mesh' || inputs.stage }}
+      TEST_STAGE: ${{ github.event_name == 'push' && 'solver' || inputs.stage }}
     steps:
       - uses: actions/checkout@v6
         with:
