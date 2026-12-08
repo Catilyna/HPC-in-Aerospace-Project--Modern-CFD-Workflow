@@ -1,0 +1,115 @@
+name: Report generation tests
+on:
+  push:
+    branches: [main, testing/report-generation]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      full_report:
+        description: 'Run OpenFOAM and generate the full CFD report'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  report-template:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install LaTeX
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            texlive-latex-base texlive-latex-recommended poppler-utils
+      - name: Compile template without CFD data
+        run: |
+          mkdir -p template-evidence
+          git rev-parse HEAD > template-evidence/revision.log
+          cp assets/ahmedBody/report/report.tex template-evidence/
+          cd template-evidence
+          pdflatex -interaction=nonstopmode -halt-on-error report.tex | tee compile-pass1.log
+          pdflatex -interaction=nonstopmode -halt-on-error report.tex | tee compile-pass2.log
+          test -s report.pdf
+          pdfinfo report.pdf | tee pdf-info.log
+          echo 'PASS: template compilation (missing CFD figures are expected here)'
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: report-template-not-cfd-results
+          path: template-evidence/
+          retention-days: 14
+
+  full-report:
+    # Full run on the testing branch; on demand after merging into main.
+    if: github.event_name == 'workflow_dispatch' && inputs.full_report || github.event_name == 'push' && github.ref == 'refs/heads/testing/report-generation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      FOAM_IMAGE: microfluidica/openfoam:14
+      MPLBACKEND: Agg
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare disposable CFD case and generate CFD data
+        run: |
+          mkdir -p report-evidence
+          git log -1 --format='%H %s' > report-evidence/revision.log
+          work="$RUNNER_TEMP/report-case"
+          mkdir "$work"
+          git archive HEAD | tar -xf - -C "$work"
+          docker pull "$FOAM_IMAGE" 2>&1 | tee report-evidence/image-pull.log
+          docker image inspect "$FOAM_IMAGE" --format '{{json .RepoDigests}} {{.Architecture}}' > report-evidence/image.log
+          status=0
+          docker run --rm --user 0:0 --entrypoint /bin/bash \
+            -e OMPI_ALLOW_RUN_AS_ROOT=1 -e OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
+            -v "$work:/work" -w /work "$FOAM_IMAGE" \
+            /work/testing/report_case.sh 2>&1 | tee report-evidence/openfoam.log || status=$?
+          sudo chown -R "$(id -u):$(id -g)" "$work"
+          exit "$status"
+      - name: Install headless rendering and report dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3 python3-numpy python3-scipy python3-matplotlib python3-vtk9 python3-pil \
+            xvfb xauth libgl1-mesa-dri libglx-mesa0 \
+            texlive-latex-base texlive-latex-recommended poppler-utils
+          /usr/bin/python3 -c 'import numpy, scipy, matplotlib, vtk, PIL; print("VTK:", vtk.vtkVersion.GetVTKVersion())' | tee report-evidence/dependencies.log
+      - name: Run original report generation script
+        run: |
+          cd "$RUNNER_TEMP/report-case/assets/ahmedBody"
+          # Use apt's Python, matching the installed VTK and NumPy packages.
+          export PATH="/usr/bin:/bin:$PATH"
+          xvfb-run -a -s '-screen 0 1920x1080x24' ./makePdf.sh 2>&1 | tee "$GITHUB_WORKSPACE/report-evidence/makePdf.log"
+      - name: Verify generated report, images and tables
+        run: |
+          /usr/bin/python3 testing/check_report.py "$RUNNER_TEMP/report-case/assets/ahmedBody/report" | tee report-evidence/report-checks.log
+          pdfinfo "$RUNNER_TEMP/report-case/assets/ahmedBody/report/report.pdf" | tee report-evidence/pdf-info.log
+      - name: Collect report and diagnostic logs
+        if: always()
+        run: |
+          mkdir -p report-evidence/report
+          case_dir="$RUNNER_TEMP/report-case/assets/ahmedBody"
+          if [ -d "$case_dir" ]; then
+            find "$case_dir" -maxdepth 1 -type f -name 'log.*' -exec cp {} report-evidence/ \;
+            if [ -d "$case_dir/report" ]; then
+              find "$case_dir/report" -maxdepth 1 -type f \( -name '*.tex' -o -name '*.pdf' -o -name '*.log' \) -exec cp {} report-evidence/report/ \;
+              if [ -d "$case_dir/report/images" ]; then
+                cp -r "$case_dir/report/images" report-evidence/report/
+              fi
+            fi
+          fi
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: full-report-technical-test-not-validated-cfd
+          path: report-evidence/
+          retention-days: 14
