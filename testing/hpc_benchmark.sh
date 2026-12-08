@@ -11,8 +11,27 @@ case "$BENCH_REPEATS" in 2|3) ;; *) exit 2 ;; esac
 case "$BENCH_MAX_RANKS" in 2|4) ;; *) exit 2 ;; esac
 test "$WM_PROJECT_VERSION" = 14
 command -v ps
-available=$(nproc)
-# Respect finite cgroup v2 CPU quota as well as affinity-visible CPUs.
+# nproc must not inherit OpenMP thread limits intended for the solver.
+logical=$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc)
+# Count distinct socket/core pairs among CPUs in this process's affinity.
+allowed=$(awk '/^Cpus_allowed_list:/ {print $2}' /proc/self/status)
+cores=$(lscpu -p=CPU,CORE,SOCKET | awk -F, -v allowed="$allowed" '
+    BEGIN {
+        n=split(allowed, ranges, ",")
+        for (i=1; i<=n; i++) {
+            m=split(ranges[i], b, "-")
+            end=(m==2 ? b[2] : b[1])
+            for (j=b[1]; j<=end; j++) visible[j]=1
+        }
+    }
+    !/^#/ && ($1 in visible) && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ {
+        seen[$3 "," $2]=1
+    }
+    END {for (k in seen) count++; print count+0}
+')
+available=$logical
+if (( cores < available )); then available=$cores; fi
+# Respect finite cgroup v2 CPU quota as well as affinity-visible cores.
 if [[ -r /sys/fs/cgroup/cpu.max ]]; then
     read -r quota period < /sys/fs/cgroup/cpu.max
     if [[ "$quota" != max ]]; then
@@ -20,16 +39,20 @@ if [[ -r /sys/fs/cgroup/cpu.max ]]; then
         if (( slots < available )); then available=$slots; fi
     fi
 fi
-(( available >= 2 )) || { echo 'At least two available logical CPUs required' >&2; exit 1; }
-ranks=(1 2)
-if (( available >= 4 && BENCH_MAX_RANKS >= 4 )); then ranks+=(4); fi
+# Record the topology even if the CPU allocation is insufficient.
 {
+    printf 'Allowed CPU list=%s\nLogical CPU capacity=%s\nVisible physical cores=%s\nUsable rank capacity=%s\n' \
+        "$allowed" "$logical" "$cores" "$available"
     uname -a; lscpu; mpirun --version
-    printf 'OpenFOAM=%s\nAvailable logical CPUs=%s\n' "$WM_PROJECT_VERSION" "$available"
+    printf 'OpenFOAM=%s\n' "$WM_PROJECT_VERSION"
     for f in /sys/fs/cgroup/cpu.max /sys/fs/cgroup/memory.max /proc/meminfo; do
         if [[ -r "$f" ]]; then echo "=== $f ==="; cat "$f"; fi
     done
-} > "$out/environment.log"
+} > "$out/environment.log" 2>&1
+printf 'Logical CPU capacity=%s; visible cores=%s; usable ranks=%s\n' "$logical" "$cores" "$available"
+(( available >= 2 )) || { echo 'At least two usable core-based MPI slots required; inspect environment.log' >&2; exit 1; }
+ranks=(1 2)
+if (( available >= 4 && BENCH_MAX_RANKS >= 4 )); then ranks+=(4); fi
 for utility in getStlDim calculateWallLayers; do
     (cd "utilities/$utility" && wmake) 2>&1 | tee "$out/build-$utility.log"
     command -v "$utility"

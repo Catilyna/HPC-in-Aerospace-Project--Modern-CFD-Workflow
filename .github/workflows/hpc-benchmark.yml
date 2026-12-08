@@ -15,7 +15,7 @@ on:
         options: ['2', '3']
         default: '3'
       max_ranks:
-        description: Maximum MPI ranks (limited by available logical CPUs)
+        description: Maximum MPI ranks (limited by available cores and CPU quota)
         type: choice
         options: ['2', '4']
         default: '4'

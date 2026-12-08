@@ -129,7 +129,7 @@ def write_outputs(root, result):
                      f"{s['cv_pct']:.2f} | {s['speedup']:.3f} | {s['efficiency_pct']:.2f} | "
                      f"{s['median_rank_hours']:.4f} | {s['median_sampled_peak_summed_rss_mib']:.1f} |")
     if result["requested_max_ranks"] == 4 and 4 not in result["ranks"]:
-        lines += ["", "Four ranks NOT_TESTED: fewer than four available logical CPUs."]
+        lines += ["", "Four ranks NOT_TESTED: fewer than four usable core-based MPI slots (affinity and CPU quota limited)."]
     lines += ["", "All trials use the same reconstructed mesh and common initial fields, on one runner, sequentially.",
               "Only the number of ranks and decomposition differ. Residual early stopping is disabled for fixed outer iterations.",
               "Solver wall time includes launch and original function objects, not meshing, initialization, decomposition or reconstruction.",
