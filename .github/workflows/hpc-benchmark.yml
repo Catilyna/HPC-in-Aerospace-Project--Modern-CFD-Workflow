@@ -1,0 +1,75 @@
+name: HPC strong scaling benchmark
+on:
+  push:
+    branches: [testing/hpc-benchmark]
+  workflow_dispatch:
+    inputs:
+      iterations:
+        description: Fixed number of steady-state solver iterations
+        type: choice
+        options: ['50', '100', '200']
+        default: '100'
+      repeats:
+        description: Repetitions per MPI rank count
+        type: choice
+        options: ['2', '3']
+        default: '3'
+      max_ranks:
+        description: Maximum MPI ranks (limited by available logical CPUs)
+        type: choice
+        options: ['2', '4']
+        default: '4'
+permissions:
+  contents: read
+concurrency:
+  group: hpc-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      BENCH_ITERATIONS: ${{ inputs.iterations || '100' }}
+      BENCH_REPEATS: ${{ inputs.repeats || '3' }}
+      BENCH_MAX_RANKS: ${{ inputs.max_ranks || '4' }}
+      FOAM_IMAGE: microfluidica/openfoam@sha256:8908b25bc4258faa306fb1a2b4b993905f84b16ffd1217dcbfe9ec9b1dd99a98
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test benchmark analysis
+        run: python3 -m unittest discover -s testing -p test_hpc_results.py -v
+      - name: Record runner and image
+        run: |
+          set -o pipefail
+          mkdir -p hpc-evidence
+          git rev-parse HEAD > hpc-evidence/revision.log
+          { uname -a; lscpu; free -m; df -h .; } > hpc-evidence/runner.log
+          docker pull "$FOAM_IMAGE" 2>&1 | tee hpc-evidence/image-pull.log
+          docker image inspect "$FOAM_IMAGE" --format '{{json .RepoDigests}} {{.Architecture}}' > hpc-evidence/image.log
+      - name: Run sequential strong scaling trials on this runner
+        run: |
+          set -o pipefail
+          work=$(mktemp -d)
+          trap 'sudo rm -rf -- "$work"' EXIT
+          git archive HEAD | tar -xf - -C "$work"
+          status=0
+          docker run --rm --user 0:0 --entrypoint /bin/bash \
+            -e BENCH_ITERATIONS -e BENCH_REPEATS -e BENCH_MAX_RANKS \
+            -e OMPI_ALLOW_RUN_AS_ROOT=1 -e OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
+            -v "$work:/work" -v "$PWD/hpc-evidence:/evidence" -w /work "$FOAM_IMAGE" \
+            /work/testing/hpc_benchmark.sh /evidence 2>&1 | tee hpc-evidence/docker.log || status=$?
+          sudo chown -R "$(id -u):$(id -g)" hpc-evidence
+          exit "$status"
+      - name: Evaluate benchmark evidence
+        run: |
+          python3 testing/check_hpc_results.py hpc-evidence
+          cat hpc-evidence/hpc-summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: hpc-benchmark-S-${{ env.BENCH_ITERATIONS }}
+          path: hpc-evidence/
+          if-no-files-found: error
+          retention-days: 14
