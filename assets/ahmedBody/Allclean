@@ -23,7 +23,7 @@ rm -rf validation/segregated \
 rm -f report/report.pdf report/report.aux report/report.log \
     report/report.out report/report.toc case.foam report/critical_points.tex \
     report/strouhal.tex report/force_coefficients.tex report/report.dvi \
-    report/mesh_quality.tex report/simulation_settings.tex
+    report/mesh_quality.tex report/simulation_settings.tex report/yplus.tex
 
 
 # Delete problemFaces created by the checkSurfare utility (if it exists)
