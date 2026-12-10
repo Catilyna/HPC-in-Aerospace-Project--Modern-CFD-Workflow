@@ -19,7 +19,7 @@ printf '%s\n' "Creating VTK field" "visualisations"
 echo "------------------------------------"
 touch case.foam
 printf '%s\n' "Calculating y+ on the final solution"
-foamPostProcess -latestTime -func yPlus
+foamPostProcess -solver incompressibleFluid -latestTime -func yPlus
 python3 pythonScripts/generateReportYPlus.py
 if [ -f processor0/0/nSurfaceLayers ]; then
     . "$WM_PROJECT_DIR/bin/tools/RunFunctions"

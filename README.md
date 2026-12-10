@@ -194,7 +194,7 @@ also checked as a safety net.
 Note that the result of this utility is just an initial estimate. The local wall shear stress varies over the Ahmed body, and wherefore one fixed first-layer thickness cannot produce the target $y^+$ everywhere. After running the simulation, it is possible to calculate and inspect the actual wall-distance field with:
 
 ```bash
-foamPostProcess -latestTime -func yPlus
+foamPostProcess -solver incompressibleFluid -latestTime -func yPlus
 ```
 
 The `assets/ahmedBody/makePdf.sh` report workflow calculates $y^+$ on the
