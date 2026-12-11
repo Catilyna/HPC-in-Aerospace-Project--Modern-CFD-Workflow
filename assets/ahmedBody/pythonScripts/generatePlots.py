@@ -16,9 +16,10 @@ on the flow characteristics of Ahmed body", Exp. Therm. Fluid Sci. 57 (2014)
     velocity_psd               Fig. 13  probe map + spectra of u and v
     velocity_profiles          (extra)  line-sampled profiles from 'sets'
     force_coefficients         (extra)  drag and viscous-drag histories
+    residuals                  (extra)  initial solver residuals from OpenFOAM
 
 Run AFTER the OpenFOAM post-processing (wakePlanes, bodySurfaces, probes1,
-velocityProfiles, forces).  Tables strouhal.tex, critical_points.tex and
+velocityProfiles, forces, residuals).  Tables strouhal.tex, critical_points.tex and
 force_coefficients.tex are written to report/ and are \\input by report.tex.
 """
 import csv
@@ -579,6 +580,68 @@ def plot_force_coefficients(case):
         "\\hline\n\\end{tabular}\n")
 
 
+def read_residual_history(paths):
+    """Read residual data written by OpenFOAM's residuals function object."""
+    histories = {}
+    for path in paths:
+        columns = None
+        for line in path.read_text(errors="replace").splitlines():
+            if line.lstrip().startswith("#"):
+                candidate = line.lstrip()[1:].split()
+                if candidate and candidate[0] == "Time":
+                    columns = candidate
+                    break
+        if columns is None:
+            raise ValueError(f"no column header found in residual data: {path}")
+
+        data = np.genfromtxt(path, comments="#", dtype=float)
+        if data.size == 0:
+            continue
+        data = np.atleast_2d(data)
+        if data.shape[1] != len(columns):
+            raise ValueError(f"unexpected column count in residual data: {path}")
+        for index, field in enumerate(columns[1:], start=1):
+            values = data[:, [0, index]]
+            if np.isfinite(values[:, 1]).any():
+                histories.setdefault(field, []).append(values)
+
+    if not histories:
+        raise ValueError("no solver residuals found in OpenFOAM residual data")
+    combined = {}
+    for field, chunks in histories.items():
+        values = np.concatenate(chunks)
+        order = np.argsort(values[:, 0], kind="stable")
+        combined[field] = values[order]
+    return combined
+
+
+def plot_residuals():
+    residual_dir = POST_DIR / "residuals"
+    paths = sorted(residual_dir.glob("*/residuals.dat"))
+    if not paths:
+        raise FileNotFoundError(
+            f"{residual_dir}/<timeDir>/residuals.dat not found; "
+            "run the solver with the residuals function object enabled"
+        )
+
+    histories = read_residual_history(paths)
+    fig, ax = plt.subplots(figsize=(7.0, 3.8))
+    plotted = False
+    for name, values in histories.items():
+        valid = np.isfinite(values[:, 1]) & (values[:, 1] > 0)
+        if valid.any():
+            ax.semilogy(values[valid, 0], values[valid, 1], label=name, lw=0.9)
+            plotted = True
+    if not plotted:
+        plt.close(fig)
+        raise ValueError("OpenFOAM residual data contains no positive residual values")
+    ax.set_xlabel("SIMPLE iteration")
+    ax.set_ylabel("Initial residual")
+    ax.grid(True, which="both", lw=0.3)
+    ax.legend(fontsize=8, ncol=3)
+    save(fig, "residuals")
+
+
 # ----------------------------------------------------------------------------
 # Critical points (Figs 4 and 5)
 # ----------------------------------------------------------------------------
@@ -1056,6 +1119,7 @@ def main() -> int:
     run("Fig. 13 probes and spectra", fig_spectra, case, sym)
     run("extra: line-sampled profiles", plot_line_profiles, case, needs_sym=False)
     run("extra: force coefficients", plot_force_coefficients, case, needs_sym=False)
+    run("extra: solver residuals", plot_residuals, needs_sym=False)
 
     if failures:
         print("\nNot generated:", ", ".join(failures))

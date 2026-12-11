@@ -8,9 +8,28 @@ mkdir -p report/images
 printf '\n'
 
 echo "------------------------------------"
+printf '%s\n' "Extracting mesh and run settings"
+echo "------------------------------------"
+python3 pythonScripts/generateReportSettings.py
+python3 pythonScripts/generateReportMesh.py
+printf '\n'
+
+echo "------------------------------------"
 printf '%s\n' "Creating VTK field" "visualisations"
 echo "------------------------------------"
 touch case.foam
+printf '%s\n' "Calculating y+ on the final solution"
+foamPostProcess -solver incompressibleFluid -latestTime -func yPlus
+python3 pythonScripts/generateReportYPlus.py
+if [ -f processor0/0/nSurfaceLayers ]; then
+    . "$WM_PROJECT_DIR/bin/tools/RunFunctions"
+    printf '%s\n' "Exporting snappyHexMesh layer fields"
+    runApplication -overwrite -suffix report reconstructPar \
+        -withZero -fields '(nSurfaceLayers thickness thicknessFraction)' -time 0 >/dev/null
+    runApplication -overwrite -suffix report foamToVTK \
+        -time 0 -fields '(nSurfaceLayers thickness thicknessFraction)' \
+        -noInternal -noLinks >/dev/null
+fi
 python3 pythonScripts/generateImages.py
 printf '\n'
 
