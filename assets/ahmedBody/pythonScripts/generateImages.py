@@ -381,6 +381,62 @@ def layer_cells_actor(mesh_plane, wall_surfaces, requested, lookup_table):
     return actor
 
 
+def layer_legend_actors(requested, lookup_table, image_width):
+    count = requested + 1
+    gap = 8
+    tile_width = min(54, (image_width - gap * (count - 1)) / count)
+    total_width = count * tile_width + (count - 1) * gap
+    x_start = 0.5 * (image_width - total_width)
+    tile_y, tile_height = 24, 18
+    actors = []
+
+    for layer_count in range(count):
+        x0 = x_start + layer_count * (tile_width + gap)
+        points = vtk.vtkPoints()
+        for x, y in (
+            (x0, tile_y),
+            (x0 + tile_width, tile_y),
+            (x0 + tile_width, tile_y + tile_height),
+            (x0, tile_y + tile_height),
+        ):
+            points.InsertNextPoint(x, y, 0)
+        polygon = vtk.vtkPolygon()
+        polygon.GetPointIds().SetNumberOfIds(4)
+        for index in range(4):
+            polygon.GetPointIds().SetId(index, index)
+        cells = vtk.vtkCellArray()
+        cells.InsertNextCell(polygon)
+        data = vtk.vtkPolyData()
+        data.SetPoints(points)
+        data.SetPolys(cells)
+        mapper = vtk.vtkPolyDataMapper2D()
+        mapper.SetInputData(data)
+        actor = vtk.vtkActor2D()
+        actor.SetMapper(mapper)
+        actor.GetProperty().SetColor(*lookup_table.GetTableValue(layer_count)[:3])
+        actors.append(actor)
+
+        label = vtk.vtkTextActor()
+        label.SetInput(str(layer_count))
+        label.SetDisplayPosition(round(x0 + 0.5 * tile_width), tile_y + tile_height + 3)
+        label.GetTextProperty().SetColor(0.0, 0.0, 0.0)
+        label.GetTextProperty().SetFontSize(16)
+        label.GetTextProperty().SetBold(True)
+        label.GetTextProperty().SetJustificationToCentered()
+        label.GetTextProperty().SetVerticalJustificationToBottom()
+        actors.append(label)
+
+    title = vtk.vtkTextActor()
+    title.SetInput("Layers")
+    title.SetDisplayPosition(round(image_width / 2), 3)
+    title.GetTextProperty().SetColor(0.0, 0.0, 0.0)
+    title.GetTextProperty().SetFontSize(14)
+    title.GetTextProperty().SetJustificationToCentered()
+    title.GetTextProperty().SetVerticalJustificationToBottom()
+    actors.append(title)
+    return actors
+
+
 def shoot_layer_shortfall(renderer, ren_win, mesh_plane, center, half_w, half_h, side):
     requested = requested_layer_count()
     if requested is None:
@@ -421,29 +477,20 @@ def shoot_layer_shortfall(renderer, ren_win, mesh_plane, center, half_w, half_h,
         print("WARNING: no wall-layer cells found on the symmetry plane")
         return
 
-    scalar_bar = vtk.vtkScalarBarActor()
-    scalar_bar.SetLookupTable(lut)
-    scalar_bar.SetTitle("Layers")
-    scalar_bar.SetNumberOfLabels(min(requested + 1, 6))
-    scalar_bar.SetOrientationToHorizontal()
-    scalar_bar.SetPosition(0.37, 0.06)
-    scalar_bar.SetWidth(0.26)
-    scalar_bar.SetHeight(0.045)
-    scalar_bar.GetTitleTextProperty().SetColor(0.0, 0.0, 0.0)
-    scalar_bar.GetLabelTextProperty().SetColor(0.0, 0.0, 0.0)
-    scalar_bar.GetTitleTextProperty().SetFontSize(12)
-    scalar_bar.GetLabelTextProperty().SetFontSize(12)
+    legend_actors = layer_legend_actors(requested, lut, ren_win.GetSize()[0])
 
     zoom = 0.55
     set_parallel_view(renderer, center, IS, half_w * zoom, half_h * zoom, side=side)
-    renderer.AddActor2D(scalar_bar)
+    for actor in legend_actors:
+        renderer.AddActor2D(actor)
     shoot(
         renderer,
         ren_win,
         [grey_actor(mesh_plane, (0.92, 0.92, 0.92), edges=True), layer_actor],
         "mesh_layer_shortfall.png",
     )
-    renderer.RemoveActor2D(scalar_bar)
+    for actor in legend_actors:
+        renderer.RemoveActor2D(actor)
 
     legs_surface = wall_surfaces.get("legs")
     if legs_surface is None:
@@ -472,14 +519,16 @@ def shoot_layer_shortfall(renderer, ren_win, mesh_plane, center, half_w, half_h,
         side=side,
         aspect=leg_image_size[0] / leg_image_size[1],
     )
-    renderer.AddActor2D(scalar_bar)
+    for actor in legend_actors:
+        renderer.AddActor2D(actor)
     shoot(
         renderer,
         ren_win,
         [grey_actor(mesh_plane, (0.92, 0.92, 0.92), edges=True), leg_actor],
         "mesh_leg_layer_detail.png",
     )
-    renderer.RemoveActor2D(scalar_bar)
+    for actor in legend_actors:
+        renderer.RemoveActor2D(actor)
     ren_win.SetSize(IMG_W, IMG_H)
 
 
