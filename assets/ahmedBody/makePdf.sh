@@ -20,6 +20,7 @@ echo "------------------------------------"
 touch case.foam
 printf '%s\n' "Calculating y+ on the final solution"
 foamPostProcess -solver incompressibleFluid -latestTime -func yPlus
+foamToVTK -latestTime -fields '(yPlus)' -noInternal -noLinks
 python3 pythonScripts/generateReportYPlus.py
 if [ -f processor0/0/nSurfaceLayers ]; then
     . "$WM_PROJECT_DIR/bin/tools/RunFunctions"

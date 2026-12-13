@@ -89,6 +89,8 @@ def write_table() -> None:
         r"\midrule",
     ]
     for patch, (minimum, maximum, average) in sorted(statistics.items()):
+        if patch.casefold() == "ground":
+            continue
         lines.append(
             f"{escape_latex(patch)} & {minimum:.6g} & {maximum:.6g} & "
             f"{average:.6g} \\\\"

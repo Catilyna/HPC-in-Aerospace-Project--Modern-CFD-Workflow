@@ -8,6 +8,7 @@ Images written to report/images:
     ahmed_body_and_legs.png   3-D view of the body and the legs
     domain_slice.png          mesh of the symmetry-plane slice
     mesh_layer_shortfall.png  wall-layer count shortfall on the body and legs
+    yplus_ahmed_body.png      y+ on the body and legs
     velocity_field.png        |U| (mean if available) on the symmetry plane
     pressure_field.png        p on the symmetry plane
     streamlines.png           streamlines on the symmetry plane
@@ -30,7 +31,7 @@ from scipy.spatial import cKDTree
 CASE_DIR = Path(__file__).resolve().parents[1]
 IMG_DIR = CASE_DIR / "report" / "images"
 POST_DIR = CASE_DIR / "postProcessing"
-LAYER_VTK_DIR = CASE_DIR / "VTK"
+VTK_DIR = CASE_DIR / "VTK"
 IMG_DIR.mkdir(parents=True, exist_ok=True)
 
 # ----------------------------------------------------------------------------
@@ -63,6 +64,20 @@ def get_latest_time_dir(base_path: Path) -> Path | None:
             except ValueError:
                 pass
     return sorted(dirs, key=lambda item: item[0])[-1][1] if dirs else None
+
+
+def latest_patch_surface(patch_name: str) -> Path | None:
+    patch_dir = VTK_DIR / patch_name
+    candidates = []
+    for path in patch_dir.glob(f"{patch_name}_*.vtk"):
+        try:
+            time = float(path.stem.rsplit("_", 1)[1])
+        except ValueError:
+            continue
+        candidates.append((time, path))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda candidate: candidate[0])[1]
 
 
 def read_vtk_surface(filepath: Path) -> vtk.vtkPolyData:
@@ -270,6 +285,29 @@ def requested_layer_count():
     return int(match.group(1))
 
 
+def configured_target_yplus() -> float:
+    path = CASE_DIR / "system" / "workflowParams"
+    if not path.is_file():
+        raise FileNotFoundError(f"Workflow parameters not found: {path}")
+    text = path.read_text(errors="replace")
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    text = re.sub(r"//.*$", "", text, flags=re.MULTILINE)
+    match = re.search(
+        r"^\s*targetYPlus\s+([^;{}\n]+?)\s*;",
+        text,
+        flags=re.MULTILINE,
+    )
+    if not match:
+        raise ValueError(f"targetYPlus not found in {path}")
+    try:
+        target = float(match.group(1))
+    except ValueError as error:
+        raise ValueError(f"Invalid targetYPlus value in {path}") from error
+    if not np.isfinite(target) or target <= 0:
+        raise ValueError(f"targetYPlus must be a positive finite value in {path}")
+    return target
+
+
 def layer_cells_actor(mesh_plane, wall_surfaces, requested, lookup_table):
     """Colour slice cells within each wall's actual layer thickness."""
     locators = []
@@ -365,7 +403,7 @@ def shoot_layer_shortfall(renderer, ren_win, mesh_plane, center, half_w, half_h,
 
     wall_surfaces = {}
     for patch_name in ("body", "legs"):
-        surface_path = LAYER_VTK_DIR / patch_name / f"{patch_name}_0.vtk"
+        surface_path = VTK_DIR / patch_name / f"{patch_name}_0.vtk"
         if not surface_path.is_file():
             print(f"WARNING: {surface_path} not found, mesh-layer plot is incomplete")
             continue
@@ -443,6 +481,137 @@ def shoot_layer_shortfall(renderer, ren_win, mesh_plane, center, half_w, half_h,
     )
     renderer.RemoveActor2D(scalar_bar)
     ren_win.SetSize(IMG_W, IMG_H)
+
+
+def normalized_viewport_actor(shapes, polygons, color, line_width=1.0):
+    points = vtk.vtkPoints()
+    cells = vtk.vtkCellArray()
+    for shape in shapes:
+        cells.InsertNextCell(len(shape))
+        for x, y in shape:
+            cells.InsertCellPoint(points.InsertNextPoint(x, y, 0.0))
+
+    data = vtk.vtkPolyData()
+    data.SetPoints(points)
+    if polygons:
+        data.SetPolys(cells)
+    else:
+        data.SetLines(cells)
+
+    mapper = vtk.vtkPolyDataMapper2D()
+    mapper.SetInputData(data)
+    coordinate = vtk.vtkCoordinate()
+    coordinate.SetCoordinateSystemToNormalizedViewport()
+    mapper.SetTransformCoordinate(coordinate)
+    actor = vtk.vtkActor2D()
+    actor.SetMapper(mapper)
+    actor.GetProperty().SetColor(*color)
+    actor.GetProperty().SetLineWidth(line_width)
+    return actor
+
+
+def shoot_yplus(renderer, ren_win, mesh_plane, center, half_w, half_h, side):
+    wall_surfaces = []
+    for patch_name in ("body", "legs"):
+        surface_path = latest_patch_surface(patch_name)
+        if surface_path is None:
+            print(f"WARNING: no VTK surface found for {patch_name}, y+ plot is incomplete")
+            continue
+        surface = load_surface(surface_path)
+        scalar_range = array_range(surface, "yPlus")
+        if scalar_range is None:
+            print(f"WARNING: yPlus field not found in {surface_path}")
+            continue
+        wall_surfaces.append((surface, scalar_range))
+
+    if not wall_surfaces:
+        print("WARNING: no wall-surface y+ fields available, y+ plot skipped")
+        return
+
+    target = configured_target_yplus()
+    yplus_range = (
+        min(target, *(scalar_range[0] for _, scalar_range in wall_surfaces)),
+        max(target, *(scalar_range[1] for _, scalar_range in wall_surfaces)),
+    )
+    if yplus_range[0] == yplus_range[1]:
+        margin = max(abs(target) * 1e-6, 1e-12)
+        yplus_range = (max(0.0, target - margin), target + margin)
+    bar_x, bar_y, bar_width, bar_height = 0.37, 0.06, 0.26, 0.045
+    lut = create_turbo_lut(yplus_range)
+    scalar_bar = vtk.vtkScalarBarActor()
+    scalar_bar.SetLookupTable(lut)
+    scalar_bar.SetTitle(f"y+ (target = {target:g})")
+    scalar_bar.SetNumberOfLabels(6)
+    scalar_bar.SetOrientationToHorizontal()
+    scalar_bar.SetPosition(bar_x, bar_y)
+    scalar_bar.SetWidth(bar_width)
+    scalar_bar.SetHeight(bar_height)
+    scalar_bar.GetTitleTextProperty().SetColor(0.0, 0.0, 0.0)
+    scalar_bar.GetLabelTextProperty().SetColor(0.0, 0.0, 0.0)
+    scalar_bar.GetTitleTextProperty().SetFontSize(12)
+    scalar_bar.GetLabelTextProperty().SetFontSize(12)
+
+    target_fraction = (target - yplus_range[0]) / (yplus_range[1] - yplus_range[0])
+    target_x = bar_x + target_fraction * bar_width
+    scale_top = bar_y + 0.017
+    bar_center = bar_x + 0.5 * bar_width
+    if abs(target_x - bar_center) < 0.1:
+        label_x = bar_x + 0.05 if target_x >= bar_center else bar_x + bar_width - 0.05
+    else:
+        label_x = target_x
+    label_y = bar_y + 0.097
+    label = vtk.vtkTextActor()
+    label.SetInput(f"Target y+ = {target:g}")
+    label.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
+    label.GetPositionCoordinate().SetValue(label_x, label_y)
+    label.GetTextProperty().SetColor(0.0, 0.0, 0.0)
+    label.GetTextProperty().SetFontSize(16)
+    label.GetTextProperty().SetJustificationToCentered()
+    label.GetTextProperty().SetVerticalJustificationToBottom()
+
+    leader_start = (label_x, label_y - 0.01)
+    leader_route = bar_y + 0.026
+    leader_end = (target_x, scale_top + 0.01)
+    leader_path = [
+        leader_start,
+        (label_x, leader_route),
+        (target_x, leader_route),
+        leader_end,
+    ]
+    leader_halo = normalized_viewport_actor(
+        [leader_path], False, (1.0, 1.0, 1.0), 4.0
+    )
+    leader = normalized_viewport_actor(
+        [leader_path], False, (0.0, 0.0, 0.0), 1.5
+    )
+    marker_tip = (target_x, scale_top)
+    marker_outline = normalized_viewport_actor(
+        [[marker_tip, (target_x - 0.008, scale_top + 0.01),
+          (target_x + 0.008, scale_top + 0.01)]],
+        True,
+        (1.0, 1.0, 1.0),
+    )
+    marker = normalized_viewport_actor(
+        [[(target_x, scale_top + 0.002), (target_x - 0.004, scale_top + 0.008),
+          (target_x + 0.004, scale_top + 0.008)]],
+        True,
+        (0.0, 0.0, 0.0),
+    )
+
+    zoom = 0.55
+    set_parallel_view(renderer, center, IS, half_w * zoom, half_h * zoom, side=side)
+    actors = [grey_actor(mesh_plane, (0.92, 0.92, 0.92), edges=True)]
+    actors.extend(
+        field_actor(surface, "yPlus", yplus_range)
+        for surface, _ in wall_surfaces
+    )
+    renderer.AddActor2D(scalar_bar)
+    for annotation in (leader_halo, leader, marker_outline, marker, label):
+        renderer.AddActor2D(annotation)
+    shoot(renderer, ren_win, actors, "yplus_ahmed_body.png")
+    renderer.RemoveActor2D(scalar_bar)
+    for annotation in (leader_halo, leader, marker_outline, marker, label):
+        renderer.RemoveActor2D(annotation)
 
 
 # Say cheese and shoot the scene, saving the image to a file.  The actors are added to the renderer for this shot, then removed.
@@ -530,6 +699,15 @@ def main():
                           DOMAIN_ZOOM * half_w, DOMAIN_ZOOM * half_h, side=side)
         shoot(renderer, ren_win, [grey_actor(sym, (0.7, 0.7, 0.7), edges=True)], "domain_slice.png") # shoot the domain slice image
         shoot_layer_shortfall(
+            renderer,
+            ren_win,
+            sym,
+            zoom_center,
+            half_w,
+            half_h,
+            side,
+        )
+        shoot_yplus(
             renderer,
             ren_win,
             sym,
