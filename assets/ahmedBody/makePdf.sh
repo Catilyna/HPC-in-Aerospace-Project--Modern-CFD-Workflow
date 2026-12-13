@@ -18,16 +18,18 @@ echo "------------------------------------"
 printf '%s\n' "Creating VTK field" "visualisations"
 echo "------------------------------------"
 touch case.foam
+. "$WM_PROJECT_DIR/bin/tools/RunFunctions"
 printf '%s\n' "Calculating y+ on the final solution"
-foamPostProcess -solver incompressibleFluid -latestTime -func yPlus
-foamToVTK -latestTime -fields '(yPlus)' -noInternal -noLinks
+runApplication -overwrite -suffix report-yPlus foamPostProcess \
+    -solver incompressibleFluid -latestTime -func yPlus >/dev/null
+runApplication -overwrite -suffix report-yPlus foamToVTK \
+    -latestTime -fields '(yPlus)' -noInternal -noLinks >/dev/null
 python3 pythonScripts/generateReportYPlus.py
 if [ -f processor0/0/nSurfaceLayers ]; then
-    . "$WM_PROJECT_DIR/bin/tools/RunFunctions"
     printf '%s\n' "Exporting snappyHexMesh layer fields"
-    runApplication -overwrite -suffix report reconstructPar \
+    runApplication -overwrite -suffix report-layerFields reconstructPar \
         -withZero -fields '(nSurfaceLayers thickness thicknessFraction)' -time 0 >/dev/null
-    runApplication -overwrite -suffix report foamToVTK \
+    runApplication -overwrite -suffix report-layerFields foamToVTK \
         -time 0 -fields '(nSurfaceLayers thickness thicknessFraction)' \
         -noInternal -noLinks >/dev/null
 fi
