@@ -39,7 +39,6 @@ def escape_latex(value: str) -> str:
 def write_table() -> None:
     sources = (
         ("Workflow parameters", CASE_DIR / "system" / "workflowParams"),
-        ("Case settings", CASE_DIR / "constant" / "caseSettings"),
     )
     rows = []
     for category, path in sources:
@@ -68,7 +67,7 @@ def write_table() -> None:
             f"{escape_latex(category)} & {escape_latex(key)} & "
             f"{escape_latex(value)} \\\\"
         )
-    lines.extend((r"\bottomrule", r"\end{tabularx}", r"\caption{User-configured workflow, case, and time-stepping parameters.}", r"\end{table}"))
+    lines.extend((r"\bottomrule", r"\end{tabularx}", r"\caption{User-configured workflow and time-stepping parameters.}", r"\end{table}"))
     (REPORT_DIR / "simulation_settings.tex").write_text(
         "\n".join(lines) + "\n",
         encoding="utf-8",

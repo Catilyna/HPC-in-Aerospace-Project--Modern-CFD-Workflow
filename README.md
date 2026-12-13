@@ -77,7 +77,8 @@ The complete workflow can be executed through the following commands:
 ./makePdf.sh
 ```
 
-The relevant parameters for the simulations may be setted in the `assets/ahmedBody/system/workflowParams` folder.
+The relevant simulation parameters can be set in
+`assets/ahmedBody/system/workflowParams`.
 
 ## Utilities
 
@@ -116,7 +117,8 @@ Once the build is complete, the executable can be invoked as a native OpenFOAM u
 The utility requires the following parameters:
 
 1. `targetYPlus`: desired dimensionless wall distance.
-2. `referenceVelocity`: representative external-flow velocity $U$ in m/s.
+2. `referenceVelocity`: representative external-flow velocity $U$ in m/s for
+   the wall-layer estimate.
 3. `kinematicViscosity`: fluid kinematic viscosity $\nu$ in m²/s.
 4. `skinFrictionCoefficient`: representative skin-friction coefficient $C_f$.
 5. `nSurfaceLayers`: number of prism layers.
@@ -128,6 +130,10 @@ coefficient:
 $$
 u_{\tau} = U\sqrt{\frac{C_f}{2}}
 $$
+
+For the default uniform-inlet case, set `referenceVelocity` equal to
+`flowVelocity` in `system/workflowParams`. They are separate inputs so the
+wall-layer estimate can use a different representative speed when appropriate.
 
 This is equivalent to the wall-stress definition:
 
@@ -163,9 +169,11 @@ cd assets/ahmedBody
 
 The workflow parameters are provided in the single user-editable file
 `assets/ahmedBody/system/workflowParams`. Edit this file before running the
-workflow; it contains the background mesh, parallel decomposition, maximum
-cell count, and wall-layer inputs. `Allrun.pre` parses the entries and invokes
-`calculateWallLayers` automatically. The utility writes a file containing
+workflow; its sections cover the background mesh and parallel decomposition,
+mesh refinement, wall-layer inputs, and initial and boundary conditions.
+`constant/caseSettings` includes this file, so the initial field files obtain
+their values from the same source. `Allrun.pre` parses the workflow entries
+and invokes `calculateWallLayers` automatically. The utility writes a file containing
 entries that are included in `system/snappyHexMeshDict`:
 
 ```foam

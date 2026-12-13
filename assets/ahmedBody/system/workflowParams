@@ -6,20 +6,23 @@
      \\/     M anipulation  |
 \*---------------------------------------------------------------------------*/
 
+// Background mesh and parallel workflow
 backgroundMeshSize 0.18;
 
 nRefine         2;
 
-nCores          4;
+nCores          6;
 
 maxCells        8000000;
 
+// Mesh refinement
 surfaceRefinementLevel 4;
 
 regionRefinementLevel 4;
 
 nCellsBetweenLevels 4;
 
+// Wall-layer estimation
 targetYPlus     20;
 
 referenceVelocity 30;
@@ -31,6 +34,15 @@ skinFrictionCoefficient 0.003;
 nSurfaceLayers  8;
 
 expansionRatio  1.12;
+
+// Initial and boundary conditions
+flowVelocity 30;
+
+pressure 0;
+
+turbulentKE 0.5;
+
+turbulentOmega 0.5;
 
 
 // ************************************************************************* //
