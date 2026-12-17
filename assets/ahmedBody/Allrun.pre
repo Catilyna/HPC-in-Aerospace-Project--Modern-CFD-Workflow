@@ -312,6 +312,9 @@ checkCores "$nCores" || usage
 [ ! -d 0 ] && cp -r 0.orig 0
 
 #- calculate the wall-layer parameters from the workflow input dictionary
+echo "------------------------------------"
+printf "Calculating wall-layer parameters\n"
+echo "------------------------------------"
 runApplication calculateWallLayers \
     "$targetYPlus" \
     "$referenceVelocity" \
@@ -322,15 +325,25 @@ runApplication calculateWallLayers \
 
 #- reject layer settings that cannot meet the configured minimum thickness
 checkLayerThickness || exit 1
+printf "\n"
 
 #- validate STL geometry before proceeding with the workflow
+echo "------------------------------------"
+printf "Validating STL geometry\n"
+echo "------------------------------------"
 runApplication surfaceCheck constant/geometry/ahmedBody.stl
+printf "\n"
 
 #- extract STL dimensions
+echo "------------------------------------"
+printf "Extracting STL dimensions\n"
+echo "------------------------------------"
 runApplication getStlDim constant/geometry/ahmedBody.stl "$backgroundMeshSize"
+
 
 #- reject cell budgets that cannot accommodate the requested background mesh
 checkCellBudget || exit 1
+printf "\n"
 
 #- let snappyHexMesh use the full budget for refinement while retaining all
 #- configured quality controls
@@ -338,29 +351,49 @@ setKeyword maxGlobalCells "$maxCells" system/snappyHexMeshDict
 setKeyword maxLocalCells "$maxCells" system/snappyHexMeshDict
 
 #- create the background mesh
+echo "------------------------------------"
+printf "Creating the background mesh\n"
+echo "------------------------------------"
 runApplication blockMesh
 
 #- generate the .eMesh file
 runApplication surfaceFeatures
+printf "\n"
 
 #- set number of subdomains
+echo "------------------------------------"
+printf "Setting number of subdomains\n and decomposing domain\n"
+echo "------------------------------------"
 setKeyword numberOfSubdomains "$nCores" system/decomposeParDict;
 
 #- decompose the background domain for parallel calculation
 runApplication decomposePar -copyZero
+printf "\n"
 
 #- refine the decomposed background mesh in parallel
+echo "------------------------------------"
+printf "Refining the background mesh\n"
+echo "------------------------------------"
 refineBackgroundMesh "$nRefine"
+printf "\n"
 
 #- mesh in parallel (overwrites by default)
+echo "------------------------------------"
+printf "Running snappyHexMesh in parallel\n"
+echo "------------------------------------"
 runParallel snappyHexMesh
+printf "\n"
     
 # clean unused files
 rm -rf cellLevel level0Edge pointLevel surfaceIndex \
    sets constant/extendedFeatureEdgeMesh
-    
+
+echo "------------------------------------"
+printf "Checking the mesh quality\n"
+echo "------------------------------------"    
 runParallel checkMesh
 checkFinalCellCount
+printf "\n"
 
 if $display
 then
