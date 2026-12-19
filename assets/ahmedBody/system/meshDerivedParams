@@ -1,0 +1,4 @@
+// --- Automatically derived mesh refinement parameters ---
+autoRefinementLevels 2;
+effectiveSurfaceRefinementLevel 4;
+effectiveRegionRefinementLevel 4;

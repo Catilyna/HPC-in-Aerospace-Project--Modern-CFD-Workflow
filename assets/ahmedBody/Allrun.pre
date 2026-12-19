@@ -14,10 +14,8 @@ Usage: ${0##*/} [OPTIONS]
 options:
   -c | -cores <nCores>   number of cores in parallel run
   -h | -help             help
-  -m | -mesh <S|M|L|XL>  mesh size
-                         - S: small, 100k cells
-                         - M: medium, 1 M cells (default)
-                         - L: large, 4.5M cells
+  backgroundMeshSize in system/workflowParams sets the target background size
+  initial mesh sizing and parallel refinement levels are derived automatically
   maxCells is read from system/workflowParams and is a hard upper limit
   -d | -display          reconstruct and display the final mesh in ParaView
 
@@ -151,27 +149,21 @@ checkCellBudget () {
             -v area="$_surfaceArea" \
             -v surfaceLevel="$_surfaceLevel" \
             -v regionLevel="$_regionLevel" \
-            -v backgroundRefinement="$nRefine" \
             -v transition="$_transitionCells" \
             -v layers="$_nLayers" '
             BEGIN {
                 if (base <= 0 || domain <= 0 || box < 0 || box > domain ||
                     boundingBox < 0 || boundingBox > box || area <= 0 ||
-                    surfaceLevel < 0 || regionLevel < 0 || backgroundRefinement < 0 ||
+                    surfaceLevel < 0 || regionLevel < 0 ||
                     transition <= 0 || layers < 0)
                     exit 1
-                # refineMesh has already applied backgroundRefinement levels.
-                # Snappy refinement levels are targets relative to level 0,
-                # so only the remaining levels add cells here.
-                effectiveSurfaceLevel = surfaceLevel - backgroundRefinement
-                if (effectiveSurfaceLevel < 0) effectiveSurfaceLevel = 0
-                effectiveRegionLevel = regionLevel - backgroundRefinement
-                if (effectiveRegionLevel < 0) effectiveRegionLevel = 0
+                # The estimated base mesh is at the requested background size;
+                # workflow levels are final targets relative to that mesh.
                 baseVolume = domain / base
                 cellLength = baseVolume ^ (1 / 3)
-                fineLength = cellLength / (2 ^ effectiveSurfaceLevel)
+                fineLength = cellLength / (2 ^ surfaceLevel)
                 backgroundCellsOutsideBox = base - (box / baseVolume)
-                fluidBoxCells = ((box - boundingBox) / baseVolume) * (8 ^ effectiveRegionLevel)
+                fluidBoxCells = ((box - boundingBox) / baseVolume) * (8 ^ regionLevel)
                 surfaceFootprint = area / (fineLength ^ 2)
                 surfaceCells = surfaceFootprint * (2 * transition + 1)
                 layerCells = surfaceFootprint * layers
@@ -247,10 +239,11 @@ checkFinalCellCount () {
 
 #- Defaults are read from one user-editable case dictionary.
 workflowDict=system/workflowParams
-nRefine=$(readKeyword nRefine "$workflowDict")
 nCores=$(readKeyword nCores "$workflowDict")
 maxCells=$(readKeyword maxCells "$workflowDict")
 backgroundMeshSize=$(readKeyword backgroundMeshSize "$workflowDict")
+surfaceRefinementLevel=$(readKeyword surfaceRefinementLevel "$workflowDict")
+regionRefinementLevel=$(readKeyword regionRefinementLevel "$workflowDict")
 targetYPlus=$(readKeyword targetYPlus "$workflowDict")
 referenceVelocity=$(readKeyword referenceVelocity "$workflowDict")
 kinematicViscosity=$(readKeyword kinematicViscosity "$workflowDict")
@@ -258,7 +251,6 @@ skinFrictionCoefficient=$(readKeyword skinFrictionCoefficient "$workflowDict")
 nSurfaceLayers=$(readKeyword nSurfaceLayers "$workflowDict")
 expansionRatio=$(readKeyword expansionRatio "$workflowDict")
 display=false;
-checkNonNegativeInteger nRefine "$nRefine" || usage
 checkPositiveInteger maxCells "$maxCells" || usage
 checkCores "$nCores" || usage
 
@@ -277,17 +269,6 @@ do
       usage
       ;;
 
-   -m | -mesh)
-      [ "$#" -ge 2 ] || usage "'$1' option requires an argument"
-      mesh=$2
-      shift 2
-      case "$mesh" in
-          S)  nRefine=0;;
-          M)  nRefine=1;;
-          L)  nRefine=2;;
-          *)  usage "Invalid argument '$mesh' to -m|-mesh <S|M|L>." ;;
-      esac
-      ;;
    -d | -display)
       display=true
       shift
@@ -304,7 +285,6 @@ do
     esac
 done
 
-checkNonNegativeInteger nRefine "$nRefine" || usage
 checkPositiveInteger maxCells "$maxCells" || usage
 checkCores "$nCores" || usage
 
@@ -338,7 +318,12 @@ printf "\n"
 echo "------------------------------------"
 printf "Extracting STL dimensions\n"
 echo "------------------------------------"
-runApplication getStlDim constant/geometry/ahmedBody.stl "$backgroundMeshSize"
+runApplication getStlDim constant/geometry/ahmedBody.stl \
+    "$backgroundMeshSize" "$surfaceRefinementLevel" "$regionRefinementLevel"
+
+#- use the geometry-derived refinement count for the parallel background mesh
+nRefine=$(readKeyword autoRefinementLevels system/meshDerivedParams)
+checkNonNegativeInteger autoRefinementLevels "$nRefine" || exit 1
 
 
 #- reject cell budgets that cannot accommodate the requested background mesh

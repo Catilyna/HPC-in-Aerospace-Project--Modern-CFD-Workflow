@@ -91,8 +91,8 @@ int main(int argc, char* argv[])
     OFstream os("system/layerParams");
 
     os << "// --- snappyHexMesh wall-layer parameters ---" << nl
-       << "nSurfaceLayers " << nSurfaceLayers << ";" << nl
-       << "expansionRatio " << expansionRatio << ";" << nl
+       //<< "nSurfaceLayers " << nSurfaceLayers << ";" << nl
+       //<< "expansionRatio " << expansionRatio << ";" << nl
        << "firstLayerThickness " << firstLayerThickness << ";" << nl
        << "totalLayerThickness " << totalLayerThickness << ";" << endl;
 

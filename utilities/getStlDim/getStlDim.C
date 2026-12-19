@@ -3,6 +3,7 @@
 #include "boundBox.H"
 #include "triSurface.H"
 #include <cmath>
+#include <cstdint>
 #include <string>
 
 using namespace Foam;
@@ -52,14 +53,19 @@ int main(int argc, char *argv[]) {
   argList::validArgs.append(
       "stlFile"); // Add the expected argument for the STL file
   argList::validArgs.append("targetSize");
+  argList::validArgs.append("surfaceRefinementLevel");
+  argList::validArgs.append("regionRefinementLevel");
   argList args(argc,
                argv); // Create an argument list from the command line arguments
   
-  if (argc != 3) {
+  if (argc != 5) {
     FatalErrorIn(args.executable())
         << "Wrong number of arguments. Expected: " << args.executable()
-        << " <stlFile> <targetSize>" << nl << "Usage: "
-        << args.executable() << " <stlFile> <targetSize>" << exit(FatalError);
+        << " <stlFile> <targetSize> <surfaceRefinementLevel>"
+        << " <regionRefinementLevel>" << nl << "Usage: "
+        << args.executable()
+        << " <stlFile> <targetSize> <surfaceRefinementLevel>"
+        << " <regionRefinementLevel>" << exit(FatalError);
   }
 
   Info << "Reading STL file: " << args[1] << nl << endl;
@@ -77,6 +83,17 @@ int main(int argc, char *argv[]) {
         << exit(FatalError);
   }
 
+  const scalar surfaceLevelInput = std::stod(args[3]);
+  const scalar regionLevelInput = std::stod(args[4]);
+  if (surfaceLevelInput < 0 || std::floor(surfaceLevelInput) != surfaceLevelInput ||
+      regionLevelInput < 0 || std::floor(regionLevelInput) != regionLevelInput) {
+    FatalErrorIn(args.executable())
+        << "Surface and region refinement levels must be non-negative integers"
+        << exit(FatalError);
+  }
+  const label surfaceLevel = static_cast<label>(surfaceLevelInput);
+  const label regionLevel = static_cast<label>(regionLevelInput);
+
   // Calculate bounding box natively in memory
   boundBox bb(surface.points(), true);
 
@@ -89,13 +106,46 @@ int main(int argc, char *argv[]) {
 
   std::cout << " stl dimensions are: " << Lx << "\t" << Ly << "\t" << Lz << "\n";
 
-  // compute cell number in each direction based on the target size
+  // Compute final target cell counts from the requested background size.
   double xLength = d.xMax - d.xMin;
   double yLength = d.yMax - d.yMin;
   double zLength = d.zMax - d.zMin;
-  int xNumCell = std::ceil(xLength / targetSize);
-  int yNumCell = std::ceil(yLength / targetSize);
-  int zNumCell = std::ceil(zLength / targetSize);
+  const label xTargetCells = std::ceil(xLength / targetSize);
+  const label yTargetCells = std::ceil(yLength / targetSize);
+  const label zTargetCells = std::ceil(zLength / targetSize);
+
+  // Keep the serial blockMesh seed bounded, then reach the requested size
+  // through parallel global refinements. This is an internal workflow policy.
+  constexpr std::int64_t maxSerialBlockMeshCells = 50000;
+  label autoRefinementLevels = 0;
+  std::int64_t refinementScale = 1;
+  auto seedCellCount = [&](const std::int64_t scale) {
+    const std::int64_t nx = (xTargetCells + scale - 1) / scale;
+    const std::int64_t ny = (yTargetCells + scale - 1) / scale;
+    const std::int64_t nz = (zTargetCells + scale - 1) / scale;
+    return nx * ny * nz;
+  };
+  while (seedCellCount(refinementScale) > maxSerialBlockMeshCells) {
+    if (autoRefinementLevels >= 30) {
+      FatalErrorIn(args.executable())
+          << "Could not reduce the serial blockMesh seed to the configured limit"
+          << exit(FatalError);
+    }
+    ++autoRefinementLevels;
+    refinementScale *= 2;
+  }
+  const label xNumCell = (xTargetCells + refinementScale - 1) / refinementScale;
+  const label yNumCell = (yTargetCells + refinementScale - 1) / refinementScale;
+  const label zNumCell = (zTargetCells + refinementScale - 1) / refinementScale;
+  const label effectiveSurfaceLevel = surfaceLevel + autoRefinementLevels;
+  const label effectiveRegionLevel = regionLevel + autoRefinementLevels;
+
+  Info << "Automatic parallel background refinements: "
+       << autoRefinementLevels << nl
+       << "blockMesh seed cells: " << xNumCell << " x " << yNumCell
+       << " x " << zNumCell << nl
+       << "Effective snappy surface/region levels: " << effectiveSurfaceLevel
+       << " / " << effectiveRegionLevel << nl << endl;
 
   // compute offsets to exit from the body but still be inside the domain
   const double xOffset = std::max(2.5 * targetSize, 0.40 * Lx);
@@ -142,6 +192,13 @@ int main(int argc, char *argv[]) {
      << ";" << nl
      << "surfaceArea " << surfaceArea << ";" << nl
      << "backgroundCellSize " << targetSize << ";" << endl;
+
+  OFstream derivedOs("system/meshDerivedParams");
+  derivedOs << "// --- Automatically derived mesh refinement parameters ---" << nl
+            << "autoRefinementLevels " << autoRefinementLevels << ";" << nl
+            << "effectiveSurfaceRefinementLevel " << effectiveSurfaceLevel << ";" << nl
+            << "effectiveRegionRefinementLevel " << effectiveRegionLevel << ";"
+            << endl;
 
   os << "// --- snappyHexMesh seed point ---" << nl << "locInMeshX " << locX
      << ";" << nl << "locInMeshY " << locY << ";" << nl << "locInMeshZ " << locZ

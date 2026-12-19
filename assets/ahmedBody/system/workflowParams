@@ -7,23 +7,21 @@
 \*---------------------------------------------------------------------------*/
 
 // Background mesh and parallel workflow
-backgroundMeshSize 0.18;
+backgroundMeshSize 0.03;
 
-nRefine         2;
-
-nCores          6;
+nCores          4;
 
 maxCells        8000000;
 
 // Mesh refinement
-surfaceRefinementLevel 4;
+surfaceRefinementLevel 2;
 
-regionRefinementLevel 4;
+regionRefinementLevel 2;
 
-nCellsBetweenLevels 4;
+nCellsBetweenLevels 3;
 
 // Wall-layer estimation
-targetYPlus     20;
+targetYPlus     50;
 
 referenceVelocity 30;
 
@@ -31,7 +29,7 @@ kinematicViscosity 1.5e-05;
 
 skinFrictionCoefficient 0.003;
 
-nSurfaceLayers  8;
+nSurfaceLayers  5;
 
 expansionRatio  1.12;
 
