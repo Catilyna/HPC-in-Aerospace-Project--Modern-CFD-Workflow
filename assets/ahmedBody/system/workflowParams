@@ -9,7 +9,7 @@
 // Background mesh and parallel workflow
 backgroundMeshSize 0.03;
 
-nCores          4;
+nCores          6;
 
 maxCells        8000000;
 

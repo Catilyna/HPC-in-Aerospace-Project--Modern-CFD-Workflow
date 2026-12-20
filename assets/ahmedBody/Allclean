@@ -30,6 +30,5 @@ rm -f report/report.pdf report/report.aux report/report.log \
 rm -f problemFaces
 
 # Delete the system/domainParams file created by the getStlDim utility (if it exists)
-rm -f system/domainParams system/layerParams
-rm -f system/meshParams
+rm -f system/domainParams system/layerParams system/meshParams system/meshDerivedParams
 #------------------------------------------------------------------------------
