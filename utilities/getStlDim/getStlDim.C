@@ -32,9 +32,14 @@ Domain computeDomain(double Lx, double Ly, double Lz, double x0, double y0,
   return d;
 }
 
-scalar computeSurfaceArea(const triSurface& surface) {
-    scalar area = 0.0;
-
+scalar computeSurfaceAreas
+(
+    const triSurface& surface,
+    scalarField& regionAreas
+)
+{
+    regionAreas.setSize(surface.patches().size(), 0.0);
+    scalar totalArea = 0.0;
     forAll(surface, facei) {
         const labelledTri& tri = surface[facei];
 
@@ -42,10 +47,16 @@ scalar computeSurfaceArea(const triSurface& surface) {
         const point& b = surface.points()[tri[1]];
         const point& c = surface.points()[tri[2]];
 
-        area += 0.5 * mag((b - a) ^ (c - a));
+        const scalar triangleArea = 0.5 * mag((b - a) ^ (c - a));
+        totalArea += triangleArea;
+
+        const label region = tri.region();
+        if (region >= 0 && region < surface.patches().size()) {
+            regionAreas[region] += triangleArea;
+        }
     }
 
-    return area;
+    return totalArea;
 }
 
 int main(int argc, char *argv[]) {
@@ -72,9 +83,45 @@ int main(int argc, char *argv[]) {
   // Correct class for loading STL files natively
   triSurface surface(args[1]);
 
-  const scalar surfaceArea = computeSurfaceArea(surface);
+  scalarField regionAreas;
+  const scalar totalSurfaceArea = computeSurfaceAreas(surface, regionAreas);
+  if (totalSurfaceArea <= 0 || surface.patches().size() == 0) {
+    FatalErrorIn(args.executable())
+        << "The STL must contain at least one non-empty named region"
+        << exit(FatalError);
+  }
 
-  std::cout << "STL surface area: " << surfaceArea << nl;
+  OFstream regionAreaOs("system/meshRegionAreas");
+  OFstream geometryRegionOs("system/meshGeometryRegions");
+  OFstream layerRegionOs("system/meshLayerRegions");
+  label activeRegions = 0;
+  std::cout << "STL surface area: " << totalSurfaceArea << nl;
+  forAll(surface.patches(), regioni) {
+    const scalar regionArea = regionAreas[regioni];
+    if (regionArea <= 0) {
+      continue;
+    }
+
+    const word& regionName = surface.patches()[regioni].name();
+    ++activeRegions;
+    std::cout << "Region " << regionName << " surface area: "
+              << regionArea << nl;
+
+    regionAreaOs << regionName << " " << regionArea << nl;
+    geometryRegionOs << regionName << nl
+                     << "{" << nl
+                     << "    name " << regionName << ";" << nl
+                     << "}" << nl;
+    layerRegionOs << regionName << nl
+                  << "{" << nl
+                  << "    nSurfaceLayers $nSurfaceLayers;" << nl
+                  << "}" << nl;
+  }
+  if (activeRegions == 0) {
+    FatalErrorIn(args.executable())
+        << "The STL contains no named regions with positive surface area"
+        << exit(FatalError);
+  }
 
   const scalar targetSize = std::stod(args[2]);
   if (targetSize <= 0) {
@@ -147,7 +194,7 @@ int main(int argc, char *argv[]) {
        << "Effective snappy surface/region levels: " << effectiveSurfaceLevel
        << " / " << effectiveRegionLevel << nl << endl;
 
-  // compute offsets to exit from the body but still be inside the domain
+  // Compute an outside seed point that remains inside the computational domain.
   const double xOffset = std::max(2.5 * targetSize, 0.40 * Lx);
   const double yOffset = std::max(1.5 * targetSize, 0.25 * Ly);
   const double zOffset = std::max(2.0 * targetSize, 0.35 * Lz);
@@ -190,7 +237,7 @@ int main(int argc, char *argv[]) {
      << (refBoxXMax - refBoxXMin) * (refBoxYMax - refBoxYMin) *
             (refBoxZMax - refBoxZMin)
      << ";" << nl
-     << "surfaceArea " << surfaceArea << ";" << nl
+     << "surfaceArea " << totalSurfaceArea << ";" << nl
      << "backgroundCellSize " << targetSize << ";" << endl;
 
   OFstream derivedOs("system/meshDerivedParams");

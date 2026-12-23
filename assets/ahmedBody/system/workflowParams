@@ -7,16 +7,16 @@
 \*---------------------------------------------------------------------------*/
 
 // Background mesh and parallel workflow
-backgroundMeshSize 0.03;
+backgroundMeshSize 0.07;
 
 nCores          6;
 
 maxCells        8000000;
 
 // Mesh refinement
-surfaceRefinementLevel 2;
+surfaceRefinementLevel 3;
 
-regionRefinementLevel 2;
+regionRefinementLevel 3;
 
 nCellsBetweenLevels 3;
 
@@ -29,9 +29,13 @@ kinematicViscosity 1.5e-05;
 
 skinFrictionCoefficient 0.003;
 
-nSurfaceLayers  5;
+nSurfaceLayers  4;
 
-expansionRatio  1.12;
+expansionRatio  1.04;
+
+minimumAddedLayerCellCoverage 80;
+
+minimumPatchLayerCoverage 80;
 
 // Initial and boundary conditions
 flowVelocity 30;

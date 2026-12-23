@@ -34,15 +34,7 @@ geometry
         name            ahmedBody;
         regions
         {
-            body
-            {
-                name            body;
-            }
-            legs
-            {
-                name            legs;
-            }
-        }
+            #include        "${FOAM_CASE}/system/meshGeometryRegions"        }
     }
     refinementBox
     {
@@ -64,27 +56,11 @@ castellatedMeshControls
     {
         ahmedBody
         {
-            level           ( 0 0 );
-            regions
+            level           ( $effectiveSurfaceRefinementLevel $effectiveSurfaceRefinementLevel );
+            patchInfo
             {
-                body
-                {
-                    level           ( $effectiveSurfaceRefinementLevel $effectiveSurfaceRefinementLevel );
-                    patchInfo
-                    {
-                        type            wall;
-                        inGroups        ( walls );
-                    }
-                }
-                legs
-                {
-                    level           ( $effectiveSurfaceRefinementLevel $effectiveSurfaceRefinementLevel );
-                    patchInfo
-                    {
-                        type            wall;
-                        inGroups        ( walls );
-                    }
-                }
+                type            wall;
+                inGroups        ( walls );
             }
         }
     }
@@ -116,15 +92,7 @@ addLayersControls
 {
     layers
     {
-        body
-        {
-            nSurfaceLayers  $nSurfaceLayers;
-        }
-        legs
-        {
-            nSurfaceLayers  $nSurfaceLayers;
-        }
-    }
+        #include        "${FOAM_CASE}/system/meshLayerRegions"    }
     relativeSizes   off;
     expansionRatio  $expansionRatio;
     firstLayerThickness $firstLayerThickness;

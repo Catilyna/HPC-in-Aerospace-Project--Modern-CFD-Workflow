@@ -79,7 +79,7 @@ def write_table() -> None:
         patch_layers = []
         if patch_section_text:
             patch_layers = re.findall(
-                r"^(body|legs)\s+[0-9]+\s+([0-9.]+)\s+([0-9.e+-]+)\s+([0-9.]+)",
+                r"^([^\s]+)\s+[0-9]+\s+([0-9.]+)\s+([0-9.e+-]+)\s+([0-9.]+)",
                 patch_section_text,
                 flags=re.MULTILINE,
             )
@@ -87,7 +87,11 @@ def write_table() -> None:
             add(
                 f"{patch.capitalize()} surface layer count",
                 layers,
-                f"{thickness} m ({thickness_percentage}%)",
+                f"{thickness} m overall thickness",
+            )
+            add(
+                f"{patch.capitalize()} layer-stack coverage",
+                f"{thickness_percentage}%",
             )
 
         if re.search(r"Finished meshing without any errors", snappy_text):

@@ -13,7 +13,9 @@ usage () {
 Usage: ${0##*/} [OPTIONS]
 options:
   -c | -cores <nCores>   number of cores in parallel run
+  -y | -yes              continue when the layer-coverage heuristic warns
   -h | -help             help
+  the STL is read from constant/geometry/ahmedBody.stl
   backgroundMeshSize in system/workflowParams sets the target background size
   initial mesh sizing and parallel refinement levels are derived automatically
   maxCells is read from system/workflowParams and is a hard upper limit
@@ -219,6 +221,103 @@ checkLayerThickness () {
     fi
 }
 
+checkLayerCoverageEstimate () {
+    _totalThickness=$(readKeyword totalLayerThickness system/layerParams) || return 1
+    _surfaceLevel=$(readKeyword effectiveSurfaceRefinementLevel system/meshDerivedParams) || return 1
+    _regionLevel=$(readKeyword effectiveRegionRefinementLevel system/meshDerivedParams) || return 1
+
+    _coverageRatio=$(awk \
+        -v backgroundSize="$backgroundMeshSize" \
+        -v surfaceLevel="$_surfaceLevel" \
+        -v regionLevel="$_regionLevel" \
+        -v total="$_totalThickness" '
+        BEGIN {
+            if (total <= 0 || backgroundSize <= 0 ||
+                surfaceLevel < 0 || regionLevel < 0)
+                exit 1
+            level = surfaceLevel > regionLevel ? surfaceLevel : regionLevel
+            surfaceCellSize = backgroundSize / (2 ^ level)
+            if (surfaceCellSize <= 0)
+                exit 1
+            printf "%.3f\n", total / surfaceCellSize
+        }') || {
+        echo "Unable to estimate layer-stack thickness relative to the surface cell size" >&2
+        return 1
+    }
+
+    _regionEstimates=$(awk \
+        -v backgroundSize="$backgroundMeshSize" \
+        -v surfaceLevel="$_surfaceLevel" \
+        -v regionLevel="$_regionLevel" \
+        -v layers="$nSurfaceLayers" '
+        BEGIN {
+            if (backgroundSize <= 0 || surfaceLevel < 0 ||
+                regionLevel < 0 || layers <= 0)
+                exit 1
+            level = surfaceLevel > regionLevel ? surfaceLevel : regionLevel
+            cellSize = backgroundSize / (2 ^ level)
+            if (cellSize <= 0)
+                exit 1
+        }
+        NF == 2 {
+            if ($2 <= 0)
+                exit 1
+            surfaceCells = $2 / (cellSize ^ 2)
+            printf "%s %.0f %.0f\n", $1, surfaceCells, surfaceCells * layers
+            regions++
+        }
+        END {
+            if (!regions)
+                exit 1
+        }' system/meshRegionAreas) || {
+        echo "Unable to estimate layer-cell footprints from system/meshRegionAreas" >&2
+        return 1
+    }
+
+    echo "Initial per-region layer-footprint estimates (heuristic; not coverage predictions):"
+    while IFS=' ' read -r _regionName _surfaceCells _layerCells
+    do
+        [ -n "$_regionName" ] || continue
+        echo "  $_regionName: about $_surfaceCells surface cells and $_layerCells layer cells"
+    done <<EOF
+$_regionEstimates
+EOF
+    echo "Combined layer stack: $_coverageRatio finest near-wall cell widths."
+    echo "Actual per-part layer coverage is checked after snappyHexMesh."
+
+    if awk -v ratio="$_coverageRatio" 'BEGIN { exit !(ratio > 1) }'
+    then
+        echo "Warning: a layer stack thicker than one surface cell may reduce layer coverage below ${minimumAddedLayerCellCoverage}%." >&2
+        if $assumeYes
+        then
+            echo "Continuing because -yes was specified."
+            return 0
+        fi
+
+        if [ ! -t 0 ]
+        then
+            echo "Cannot ask for confirmation in a non-interactive run; rerun with -yes to proceed anyway." >&2
+            return 1
+        fi
+
+        printf "Continue with mesh generation despite this coverage risk? [y/N] "
+        if ! IFS= read -r _response
+        then
+            echo "No confirmation received; stopping before mesh generation." >&2
+            return 1
+        fi
+        case "$_response" in
+            y|Y|yes|YES|Yes)
+                echo "Continuing with the requested mesh settings."
+                ;;
+            *)
+                echo "Mesh generation cancelled by user." >&2
+                return 1
+                ;;
+        esac
+    fi
+}
+
 checkFinalCellCount () {
     _actualCells=$(awk '$1 == "cells:" {print $2; exit}' log.checkMesh)
     if ! checkPositiveInteger "Final cell count" "$_actualCells"
@@ -236,6 +335,117 @@ checkFinalCellCount () {
     echo "Generated mesh has $_actualCells cells (maximum $maxCells)"
 }
 
+reportAddedLayerCellCoverage () {
+    _coverage=$(awk '
+        /Added [0-9]+ out of [0-9]+ cells/ {
+            line = $0
+            sub(/^.*Added /, "", line)
+            sub(/ out of .*/, "", line)
+            added = line + 0
+
+            line = $0
+            sub(/^.* out of /, "", line)
+            sub(/ cells.*/, "", line)
+            total = line + 0
+
+            if (total <= 0 || added < 0 || added > total)
+                exit 1
+            coverage = 100 * added / total
+        }
+        END {
+            if (coverage == "")
+                exit 1
+            printf "%.4f\n", coverage
+        }' log.snappyHexMesh) || {
+        echo "Warning: unable to read added layer-cell coverage from log.snappyHexMesh; continuing." >&2
+        return 0
+    }
+
+    if awk -v coverage="$_coverage" -v minimum="$minimumAddedLayerCellCoverage" '
+        BEGIN {
+            number = "^[+]?[0-9]+([.][0-9]*)?([eE][-+]?[0-9]+)?$|^[+]?([.][0-9]+)([eE][-+]?[0-9]+)?$"
+            if (coverage !~ number || minimum !~ number ||
+                coverage + 0 < 0 || coverage + 0 > 100 ||
+                minimum + 0 < 0 || minimum + 0 > 100)
+                exit 2
+            if (coverage + 0 < minimum + 0)
+                exit 1
+        }'
+    then
+        :
+    else
+        _status=$?
+        if [ "$_status" -eq 1 ]
+        then
+            echo "Warning: added layer-cell coverage is ${_coverage}%, below the configured threshold ${minimumAddedLayerCellCoverage}%." >&2
+        else
+            echo "Warning: invalid added layer-cell coverage in the snappyHexMesh log; continuing." >&2
+        fi
+        return 0
+    fi
+
+    echo "Added layer-cell coverage is ${_coverage}% (warning threshold ${minimumAddedLayerCellCoverage}%)."
+}
+
+reportPatchLayerCoverage () {
+    _patchCoverages=$(awk '
+        FILENAME == ARGV[1] {
+            if (NF == 2)
+                regions[++regionCount] = $1
+            next
+        }
+        FILENAME == ARGV[2] {
+            if (/Writing fields with layer information:/)
+                inLayerTable = 1
+            else if (inLayerTable && $2 ~ /^[0-9]+$/ && $5 ~ /^[0-9.]+$/)
+                coverage[$1] = $5
+            next
+        }
+        END {
+            if (!regionCount)
+                exit 1
+            for (i = 1; i <= regionCount; i++) {
+                if (coverage[regions[i]] == "")
+                    exit 1
+                printf "%s %s\n", regions[i], coverage[regions[i]]
+            }
+        }' system/meshRegionAreas log.snappyHexMesh) || {
+        echo "Warning: unable to read final per-region layer coverage from log.snappyHexMesh; continuing." >&2
+        return 0
+    }
+
+    while IFS=' ' read -r _patch _patchCoverage
+    do
+        [ -n "$_patch" ] || continue
+
+        if awk -v coverage="$_patchCoverage" -v minimum="$minimumPatchLayerCoverage" '
+            BEGIN {
+                number = "^[+]?[0-9]+([.][0-9]*)?([eE][-+]?[0-9]+)?$|^[+]?([.][0-9]+)([eE][-+]?[0-9]+)?$"
+                if (coverage !~ number || minimum !~ number ||
+                    coverage + 0 < 0 || coverage + 0 > 100 ||
+                    minimum + 0 < 0 || minimum + 0 > 100)
+                    exit 2
+                if (coverage + 0 < minimum + 0)
+                    exit 1
+            }'
+        then
+            echo "$_patch layer-stack coverage is ${_patchCoverage}% (warning threshold ${minimumPatchLayerCoverage}%)."
+        else
+            _status=$?
+            if [ "$_status" -eq 1 ]
+            then
+                echo "Warning: $_patch layer-stack coverage is ${_patchCoverage}%, below the configured threshold ${minimumPatchLayerCoverage}%." >&2
+            else
+                echo "Warning: invalid $_patch layer-stack coverage in the snappyHexMesh log; continuing." >&2
+            fi
+        fi
+    done <<EOF
+$_patchCoverages
+EOF
+
+    return 0
+}
+
 
 #- Defaults are read from one user-editable case dictionary.
 workflowDict=system/workflowParams
@@ -250,9 +460,32 @@ kinematicViscosity=$(readKeyword kinematicViscosity "$workflowDict")
 skinFrictionCoefficient=$(readKeyword skinFrictionCoefficient "$workflowDict")
 nSurfaceLayers=$(readKeyword nSurfaceLayers "$workflowDict")
 expansionRatio=$(readKeyword expansionRatio "$workflowDict")
+minimumAddedLayerCellCoverage=$(readKeyword minimumAddedLayerCellCoverage "$workflowDict")
+minimumPatchLayerCoverage=$(readKeyword minimumPatchLayerCoverage "$workflowDict")
 display=false;
+assumeYes=false
 checkPositiveInteger maxCells "$maxCells" || usage
 checkCores "$nCores" || usage
+if ! awk -v value="$minimumAddedLayerCellCoverage" '
+    BEGIN {
+        number = "^[+]?[0-9]+([.][0-9]*)?([eE][-+]?[0-9]+)?$|^[+]?([.][0-9]+)([eE][-+]?[0-9]+)?$"
+        if (value !~ number || value + 0 < 0 || value + 0 > 100)
+            exit 1
+    }'
+then
+    echo "minimumAddedLayerCellCoverage must be a number from 0 to 100: '$minimumAddedLayerCellCoverage'" >&2
+    exit 1
+fi
+if ! awk -v value="$minimumPatchLayerCoverage" '
+    BEGIN {
+        number = "^[+]?[0-9]+([.][0-9]*)?([eE][-+]?[0-9]+)?$|^[+]?([.][0-9]+)([eE][-+]?[0-9]+)?$"
+        if (value !~ number || value + 0 < 0 || value + 0 > 100)
+            exit 1
+    }'
+then
+    echo "minimumPatchLayerCoverage must be a number from 0 to 100: '$minimumPatchLayerCoverage'" >&2
+    exit 1
+fi
 
 while [ "$#" -gt 0 ]
 do
@@ -263,6 +496,11 @@ do
       checkCores "$2" || usage
       shift 2
       setKeyword numberOfSubdomains "$nCores" system/decomposeParDict
+      ;;
+
+   -y | -yes)
+      assumeYes=true
+      shift
       ;;
 
    -h | -help)
@@ -325,6 +563,9 @@ runApplication getStlDim constant/geometry/ahmedBody.stl \
 nRefine=$(readKeyword autoRefinementLevels system/meshDerivedParams)
 checkNonNegativeInteger autoRefinementLevels "$nRefine" || exit 1
 
+#- warn about potentially low layer coverage before creating the background mesh
+checkLayerCoverageEstimate || exit 1
+
 
 #- reject cell budgets that cannot accommodate the requested background mesh
 checkCellBudget || exit 1
@@ -369,6 +610,10 @@ echo "------------------------------------"
 runParallel snappyHexMesh
 printf "\n"
     
+#- report layer coverage without interrupting the remaining mesh checks
+reportAddedLayerCellCoverage
+reportPatchLayerCoverage
+
 # clean unused files
 rm -rf cellLevel level0Edge pointLevel surfaceIndex \
    sets constant/extendedFeatureEdgeMesh
