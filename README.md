@@ -6,51 +6,64 @@ High-performance CFD workflow built on OpenFOAM, optimized for scalable executio
 
 ```text
 HPC-in-Aerospace-Project--Modern-CFD-Workflow/
-├── LICENSE                        # Project license
-├── README.md                      # Project overview and usage notes
-├── .gitignore                     # Git ignore rules
-├── assets/                        # Case assets and example simulation files
-│   └── ahmedBody/                 # Ahmed body OpenFOAM case used for CFD setup
-│       ├── 0.orig/                # Original boundary and initial conditions
-│       │   ├── k                  # Turbulence kinetic energy field
-│       │   ├── nut                # Turbulent viscosity field
-│       │   ├── omega              # Specific dissipation rate field
-│       │   ├── p                  # Pressure field
-│       │   └── U.orig             # Velocity field template
-│       ├── Allclean               # Removes generated case files
-│       ├── Allrun                 # Main execution script for the case
-│       ├── Allrun.pre             # Pre-processing steps before running the solver
-│       ├── constant/              # Permanent flow properties and geometry
-│       │   ├── geometry/          # Mesh geometry input, including the Ahmed body STL/mesh
-│       │   ├── momentumTransport  # Turbulence model settings
-│       │   └── physicalProperties # Fluid properties and material model data
-│       └── system/                # Solver, discretization, and mesh configuration
-│           ├── blockMeshDict      # Mesh generation settings
-│           ├── controlDict        # Solver control parameters and runtime settings
-│           ├── decomposeParDict   # Domain decomposition configuration for parallel runs
-│           ├── fvSchemes          # Discretization schemes
-│           ├── fvSolution         # Linear solver and algorithm settings
-│           ├── meshQualityDict    # Mesh quality checks
-│           ├── refineMeshDict     # Mesh refinement configuration
-│           ├── snappyHexMeshDict  # SnappyHexMesh setup for geometry refinement
-│           ├── surfaceFeaturesDict# Surface feature extraction settings
-│           └── ...
-├── src/                           # Source code folder for workflow components
-│   └── (currently empty)          # Intended for future scripts or solver integrations
-└── utilities/                     # Helper utilities and supporting tools
-    ├── getStlDim/                 # Utility to extract STL and domain dimensions
-    │   ├── getStlDim.C            # C++ source for dimension and mesh parameters
-    │   └── Make/                  # OpenFOAM build files
+├── .gitignore                          # Git ignore rules
+├── LICENSE                             # Project license
+├── README.md                           # Project overview and usage notes
+├── assets/                             # Case assets and example simulation files
+│   └── ahmedBody/                      # Ahmed body OpenFOAM case
+│       ├── 0.orig/                     # Original fields and boundary conditions
+│       │   ├── U.orig                  # Velocity field template
+│       │   ├── k                       # Turbulence kinetic energy
+│       │   ├── nut                     # Turbulent viscosity
+│       │   ├── omega                   # Specific dissipation rate
+│       │   ├── p                       # Pressure
+│       │   └── phi                     # Volumetric flux
+│       ├── Allclean                    # Removes generated case files
+│       ├── Allrun                      # Runs the solver and post-processing
+│       ├── Allrun.pre                  # Prepares and generates the mesh
+│       ├── makePdf.sh                  # Generates the simulation report
+│       ├── constant/                   # Geometry and physical models
+│       │   ├── caseSettings            # Shared initial-condition parameters
+│       │   ├── geometry/               # STL geometry and feature mesh
+│       │   │   ├── ahmedBody.eMesh
+│       │   │   └── ahmedBody.stl
+│       │   ├── momentumTransport       # Turbulence model settings
+│       │   └── physicalProperties      # Fluid properties
+│       ├── pythonScripts/              # Plotting, images, and report generation
+│       │   ├── generateImages.py
+│       │   ├── generatePlots.py
+│       │   ├── generateReportMesh.py
+│       │   ├── generateReportSettings.py
+│       │   └── generateReportYPlus.py
+│       ├── report/
+│       │   └── report.tex              # LaTeX report template
+│       └── system/                     # OpenFOAM solver and mesh configuration
+│           ├── blockMeshDict
+│           ├── controlDict
+│           ├── decomposeParDict
+│           ├── fvSchemes
+│           ├── fvSolution
+│           ├── meshQualityDict
+│           ├── postProcessing
+│           ├── refineMeshDict
+│           ├── snappyHexMeshDict
+│           ├── surfaceFeaturesDict
+│           └── workflowParams          # User-editable workflow parameters
+├── src/                                # Empty placeholder for future components
+└── utilities/
+    ├── calculateWallLayers/            # Estimates wall-layer parameters
+    │   ├── calculateWallLayers.C       # C++ utility source
+    │   └── Make/                       # OpenFOAM build files
     │       ├── files
     │       └── options
-    └── calculateWallLayers/       # Utility to estimate near-wall layer parameters
-        ├── calculateWallLayers.C  # C++ source for y+-based layer sizing
-        └── Make/                  # OpenFOAM build files
+    └── getStlDim/                      # Extracts STL and domain dimensions
+        ├── getStlDim.C                 # C++ source; derives per-region mesh data
+        └── Make/                       # OpenFOAM build files
             ├── files
             └── options
 ```
 
-This repository is organized around a reusable OpenFOAM-based CFD workflow, with the simulation case under the `assets/ahmedBody` folder and supporting utilities under `utilities/` for preprocessing and geometry analysis.
+Files generated by `Allrun.pre` and delited by `Allclean` are deliberatly omitted from this tracked-file view.
 
 ## Requirements
 
@@ -61,7 +74,8 @@ The workflow requires access to:
 - Latex compiler, with packages `inputenc`, `graphicx`, `geometry`, `caption`.
 
 ## Running the workflow
-Before running the workflow please make sure that OpenFoam in loaded in the envroment and all the supporting utilities have been compiled and are available for use.
+
+Before running the workflow please make sure that OpenFoam in loaded in the enviroment and all the supporting utilities have been compiled and are available for use.
 
 The workflow must be executed in case directory:
 
@@ -84,128 +98,156 @@ The relevant simulation parameters can be set in
 
 ### Building the utilities
 
-A utility can be built as follows:
-
-1. Load the OpenFOAM environment variables.
-2. Navigate to the utility directory.
-3. Clean the build environment:
+Load the OpenFOAM environment, navigate to the utility directory, then clean
+and build the utility:
 
 ```bash
 wclean
-```
-
-4. Build the utility:
-
-```bash
 wmake
 ```
 
-Once the build is complete, the executable can be invoked as a native OpenFOAM utility.
+The compiled executable can then be called as a native OpenFOAM utility.
 
-### Utilities created so far
+### `getStlDim`
 
-- `getStlDim`: returns STL dimensions along $x$, $y$, $z$ axes and the dimensions of the refinement box. Requires an STL file to process and a target cell size.
-- `calculateWallLayers`: estimates the first wall-layer thickness from a target $y^+$ and writes the result to `system/layerParams`.
+Located in `utilities/getStlDim/`, this utility reads the STL at
+`constant/geometry/ahmedBody.stl`. It calculates the geometry bounds, domain
+and refinement-box parameters, and surface area for each named STL region.
+It writes `system/domainParams`, `system/meshDerivedParams`, and generated
+region/layer dictionary fragments used by `snappyHexMeshDict`.
 
-#### `calculateWallLayers`
+The region names are discovered from the STL.
 
-`calculateWallLayers` provides an initial estimate for the prism-layer mesh required by
-`snappyHexMesh`. It is located in
-`utilities/calculateWallLayers/` and writes the generated parameters to
-`system/layerParams` relative to the current OpenFOAM case directory.
+### `calculateWallLayers`
 
-The utility requires the following parameters:
+Located in `utilities/calculateWallLayers/`, this utility estimates the
+requested prism-layer thickness and writes its parameters to
+`system/layerParams`. `Allrun.pre` invokes it using the values in
+`system/workflowParams`.
 
-1. `targetYPlus`: desired dimensionless wall distance.
-2. `referenceVelocity`: representative external-flow velocity $U$ in m/s for
-   the wall-layer estimate.
-3. `kinematicViscosity`: fluid kinematic viscosity $\nu$ in m²/s.
-4. `skinFrictionCoefficient`: representative skin-friction coefficient $C_f$.
-5. `nSurfaceLayers`: number of prism layers.
-6. `expansionRatio`: ratio between successive layer thicknesses. It must be greater than one.
-
-The friction velocity is estimated from the reference velocity and skin-friction
-coefficient:
+The inputs are `targetYPlus`, `referenceVelocity`, `kinematicViscosity`,
+`skinFrictionCoefficient`, `nSurfaceLayers`, and `expansionRatio`. The
+expansion ratio must be greater than one. The friction velocity is estimated
+from the reference velocity and skin-friction coefficient:
 
 $$
-u_{\tau} = U\sqrt{\frac{C_f}{2}}
+u_{\tau}=U\sqrt{\frac{C_f}{2}}
 $$
 
-For the default uniform-inlet case, set `referenceVelocity` equal to
-`flowVelocity` in `system/workflowParams`. They are separate inputs so the
-wall-layer estimate can use a different representative speed when appropriate.
-
-This is equivalent to the wall-stress definition:
+For a uniform inlet, `referenceVelocity` will usually match `flowVelocity`.
+The friction-velocity estimate is equivalent to the wall-stress definition:
 
 $$
-u_{\tau} = \sqrt{\frac{\tau_w}{\rho}}
+u_{\tau}=\sqrt{\frac{\tau_w}{\rho}}
 $$
 
-The distance from the wall to the centre of the first cell is then estimated from:
+The distance from the wall to the centre of the first cell is estimated as:
 
 $$
-y = \frac{y^+\nu}{u_{\tau}}
+y=\frac{y^+\nu}{u_{\tau}}
 $$
 
-Assuming that the first cell centre is approximately halfway through the first
-layer, the required first-layer thickness is:
+Assuming the first cell centre is halfway through the first layer, the first
+layer thickness is:
 
 $$
-t_1 \approx 2y = \frac{2y^+\nu}{u_{\tau}}
+t_1\approx2y=\frac{2y^+\nu}{u_{\tau}}
 $$
 
-For $N$ layers and expansion ratio $r$, the estimated total layer thickness is:
+For `nSurfaceLayers` layers and expansion ratio `r`, the requested total
+thickness is:
 
 $$
-T = t_1\frac{r^N-1}{r-1}
+T_N=t_1\sum_{k=0}^{N-1}r^k
+=t_1\frac{r^N-1}{r-1}
 $$
 
-Example:
+This is an initial estimate: local wall shear varies over the geometry, so one
+first-layer thickness cannot produce the target wall distance everywhere.
+After the solver runs, calculate and inspect the actual wall-distance field:
+
+```bash
+foamPostProcess -solver incompressibleFluid -latestTime -func yPlus
+```
+
+The `assets/ahmedBody/makePdf.sh` report workflow calculates wall distance on
+the reconstructed solution and reports its minimum, maximum, and mean for each
+wall patch. Adjust the mesh if that distribution is unsuitable for the chosen
+wall treatment.
+
+## `Allrun.pre`: preprocessing and mesh generation
+
+Run this script from the case directory after compiling the utilities and
+loading OpenFOAM:
 
 ```bash
 cd assets/ahmedBody
 ./Allrun.pre
 ```
 
-The workflow parameters are provided in the single user-editable file
-`assets/ahmedBody/system/workflowParams`. Edit this file before running the
-workflow; its sections cover the background mesh and parallel decomposition,
-mesh refinement, wall-layer inputs, and initial and boundary conditions.
-`constant/caseSettings` includes this file, so the initial field files obtain
-their values from the same source. `Allrun.pre` parses the workflow entries
-and invokes `calculateWallLayers` automatically. The utility writes a file containing
-entries that are included in `system/snappyHexMeshDict`:
+The user-editable inputs are in `system/workflowParams`. This file covers the
+background mesh and core count, refinement levels, wall-layer inputs, coverage
+warning thresholds, and initial/boundary-condition values. It is also included
+by `constant/caseSettings`, so the initial fields use the same flow inputs.
 
-```foam
-#include "${FOAM_CASE}/system/layerParams"
-```
+`Allrun.pre` calculates the wall-layer parameters, validates the STL, derives
+the domain and per-region mesh settings, checks the estimated cell budget, and
+then builds and refines the background mesh before running
+`snappyHexMesh`. The`-yes` option accepts the pre-mesh coverage-risk warning in a non-interactive run.
 
-The generated file contains `nSurfaceLayers`, `expansionRatio`,
-`firstLayerThickness`, and `totalLayerThickness`.
+Before meshing, the script compares the requested total layer thickness with
+`addLayersControls/minThickness`. If the layer thickness is incompatible,
+preprocessing stops before mesh generation. `maxCells` is also a hard upper
+limit: the workflow estimates the final count using the domain and refinement
+box volumes, STL surface area, refinement levels, transition width, and layer
+count. It rejects a request whose estimate exceeds the configured budget.
 
-Before mesh generation, `Allrun.pre` compares the generated total layer
-thickness with `addLayersControls/minThickness` in
-`system/snappyHexMeshDict`. If the requested total is smaller, preprocessing
-stops with an error instead of silently generating a mesh without the requested
-wall layers. Resolve the mismatch by increasing the requested layer thickness
-or lowering `minThickness`.
+The pre-mesh layer-coverage screen compares the requested layer stack with an
+estimated near-wall cell size. The effective refinement level is the larger
+of the effective surface and region levels:
 
-`maxCells` is a hard upper limit for the generated mesh. Before meshing, the
-workflow estimates the final count from the generated domain volume, refinement
-box volume, STL surface area, refinement levels, transition width, and prism
-layer count. A conservative 25% margin is included, and the workflow rejects
-incompatible requests before starting `snappyHexMesh`. The configured
-refinement and quality settings are otherwise left unchanged so the available
-budget is used as effectively as possible. The final `checkMesh` result is
-also checked as a safety net.
+$$
+L=\max(L_{\mathrm{surface}},L_{\mathrm{region}})
+$$
 
-Note that the result of this utility is just an initial estimate. The local wall shear stress varies over the Ahmed body, and wherefore one fixed first-layer thickness cannot produce the target $y^+$ everywhere. After running the simulation, it is possible to calculate and inspect the actual wall-distance field with:
+$$
+h_{\mathrm{est}}=\frac{h_{\mathrm{background}}}{2^L}
+$$
 
-```bash
-foamPostProcess -solver incompressibleFluid -latestTime -func yPlus
-```
+The dimensionless ratio is:
 
-The `assets/ahmedBody/makePdf.sh` report workflow calculates $y^+$ on the
-reconstructed final solution and includes the minimum, maximum, and mean for
-each wall patch. The mesh should be adjusted if the resulting distribution is
-outside the range required by the selected wall treatment.
+$$
+R=\frac{T_N}{h_{\mathrm{est}}}
+$$
+
+When $R > 1$, the script warns that the layer stack is thicker than one estimated
+near-wall cell. This is a risk heuristic, not a prediction of the final
+coverage percentage; the user can answer `y` to continue. It is not directly
+related to either post-mesh coverage threshold.
+
+For each named STL region $j$, `getStlDim` measures its triangulated surface
+area $A_j$. The pre-mesh workload estimates are:
+
+$$
+N_{\mathrm{surface},j}\approx\frac{A_j}{h_{\mathrm{est}}^2},
+\qquad
+N_{\mathrm{layer},j}\approx
+N_{\mathrm{surface},j}\,N
+$$
+
+These are approximate cell counts, not coverage estimates. After
+`snappyHexMesh`, the script reports global added-layer-cell coverage and the
+overall layer-thickness fraction for each STL region:
+
+$$
+C_j=100\frac{T_{\mathrm{actual},j}}{T_N}
+$$
+
+`minimumAddedLayerCellCoverage` and `minimumPatchLayerCoverage` in
+`system/workflowParams` set warning thresholds (80% by default). Low or
+unavailable coverage is reported but does not stop preprocessing from
+continuing to `checkMesh`. The final `checkMesh` result and cell count are
+checked separately.
+
+The case's solver boundary conditions and post-processing settings are
+geometry-specific and may need updating when using a different STL or domain.
