@@ -1,0 +1,46 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\  /    A nd           | Version:  14
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+
+// Domain box
+xMin -35;   xMax 30;
+yMin -20;   yMax 20;
+zMin -12;   zMax 15;
+
+// Background mesh and parallel workflow
+backgroundMeshSize 1;
+
+nCores          8;
+
+maxCells        8000000;
+
+// Mesh refinement (cell size = backgroundMeshSize/2^level)
+rotorRefinementLevel 5;         // blades and rotor cone
+
+bodyRefinementLevel 4;          // fuselage, legs, tail
+
+rotorZoneRefinementLevel 3;     // rotating cylinder
+
+wakeRefinementLevel 2;          // box around the helicopter
+
+nCellsBetweenLevels 3;
+
+// Wall-layer estimation (fuselage, legs, tail)
+targetYPlus     50;
+
+referenceVelocity 20;
+
+kinematicViscosity 1.5e-05;
+
+skinFrictionCoefficient 0.003;
+
+nSurfaceLayers  5;
+
+expansionRatio  1.12;
+
+
+// ************************************************************************* //

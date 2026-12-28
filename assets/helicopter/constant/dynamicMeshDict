@@ -20,13 +20,13 @@ mover
 
     libs            ("libpointMeshMovers.so");
 
-    cellZone        rotor;
+    cellZone        rotorZone;
 
     solidBodyMotionFunction
     {
         type          rotatingMotion;
 
-        origin        (0 0 0);
+        origin        (-2.73 0 2.575);
         axis          (0 0 1);
 
         omega         334.22 [rpm];

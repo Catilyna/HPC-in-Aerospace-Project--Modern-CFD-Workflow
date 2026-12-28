@@ -16,30 +16,29 @@ FoamFile
 
 internalFacesOnly true;
 
-#include "$FOAM_TUTORIALS/resources/blockMesh/mixerVessel2D"
-
 baffles
 {
     nonCouple
     {
-        type        surface;
-        surface     cylinder;
-        point1      (0 0 -100);
-        point2      (0 0 100);
-        radius      $rMid;
+        type        faceZone;
+        zoneName    rotorZone;
 
-        owner
+        patches
         {
-            name        nonCouple1;
-            type        patch;
-        }
+            owner
+            {
+                name        nonCouple1;
+                type        patch;
+            }
 
-        neighbour
-        {
-            name        nonCouple2;
-            type        patch;
+            neighbour
+            {
+                name        nonCouple2;
+                type        patch;
+            }
         }
     }
 }
+
 
 // ************************************************************************* //

@@ -1,0 +1,193 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\  /    A nd           | Version:  14
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      snappyHexMeshDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+#includeEtc     "caseDicts/mesh/generation/snappyHexMeshDict.cfg"
+#include        "${FOAM_CASE}/system/layerParams"
+#include        "${FOAM_CASE}/system/workflowParams"
+castellatedMesh on;
+
+snap            on;
+
+addLayers       off;
+
+geometry
+{
+    rotor
+    {
+        type            triSurface;
+        file            "rotor.stl";
+    }
+    rotorCone
+    {
+        type            triSurface;
+        file            "rotorCone.stl";
+    }
+    fuselage
+    {
+        type            triSurface;
+        file            "fuselage.stl";
+    }
+    legs
+    {
+        type            triSurface;
+        file            "legs.stl";
+    }
+    tail
+    {
+        type            triSurface;
+        file            "tail.stl";
+    }
+
+    // Rotating region: axis x = -2.73, y = 0, along z. Blade tip radius ~8.70 m
+    rotorZone
+    {
+        type            cylinder;
+        point1          (-2.73 0 2.3);
+        point2          (-2.73 0 2.9);
+        radius          9.1;
+    }
+
+    refinementBox
+    {
+        type            box;
+        min             (-13 -7 -4);
+        max             (16 7 5);
+    }
+}
+
+castellatedMeshControls
+{
+    maxLocalCells   $maxCells;
+    maxGlobalCells  $maxCells;
+    minRefinementCells 10;
+    maxLoadUnbalance 0.1;
+    nCellsBetweenLevels $nCellsBetweenLevels;
+    features
+    (
+        { file "rotor.eMesh"; level 0; }
+        { file "rotorCone.eMesh"; level 0; }
+        { file "fuselage.eMesh"; level 0; }
+        { file "legs.eMesh"; level 0; }
+        { file "tail.eMesh"; level 0; }
+    );
+    refinementSurfaces
+    {
+        rotor
+        {
+            level           ( $rotorRefinementLevel $rotorRefinementLevel );
+            patchInfo
+            {
+                type            wall;
+            }
+        }
+        rotorCone
+        {
+            level           ( $rotorRefinementLevel $rotorRefinementLevel );
+            patchInfo
+            {
+                type            wall;
+            }
+        }
+        fuselage
+        {
+            level           ( $bodyRefinementLevel $bodyRefinementLevel );
+            patchInfo
+            {
+                type            wall;
+            }
+        }
+        legs
+        {
+            level           ( $bodyRefinementLevel $bodyRefinementLevel );
+            patchInfo
+            {
+                type            wall;
+            }
+        }
+        tail
+        {
+            level           ( $bodyRefinementLevel $bodyRefinementLevel );
+            patchInfo
+            {
+                type            wall;
+            }
+        }
+        rotorZone
+        {
+            level           ( $rotorZoneRefinementLevel $rotorZoneRefinementLevel );
+            cellZone        rotorZone;
+            faceZone        rotorZone;
+            mode            inside;
+        }
+    }
+    resolveFeatureAngle 20;
+    refinementRegions
+    {
+        rotorZone
+        {
+            mode            inside;
+            level           $rotorZoneRefinementLevel;
+        }
+        refinementBox
+        {
+            mode            inside;
+            level           $wakeRefinementLevel;
+        }
+    }
+    locationInMesh  ( -20.03 10.07 5.03 );
+
+    // zone faces only on the rotorZone boundary, as in the propeller tutorial
+    allowFreeStandingZoneFaces false;
+}
+
+snapControls
+{
+    nSmoothPatch    2;
+    tolerance       2;
+    nSolveIter      30;
+    nRelaxIter      5;
+    nFeatureSnapIter 10;
+    implicitFeatureSnap true;    // sharp edges of the rotorZone cylinder
+    explicitFeatureSnap true;
+    multiRegionFeatureSnap false;
+}
+
+addLayersControls
+{
+    layers
+    {
+        "(fuselage|legs|tail)"
+        {
+            nSurfaceLayers  $nSurfaceLayers;
+        }
+    }
+    relativeSizes   off;
+    expansionRatio  $expansionRatio;
+    firstLayerThickness $firstLayerThickness;
+    minThickness    0.001;
+    maxThicknessToMedialRatio 0.6;
+}
+
+writeFlags      ( scalarLevels layerFields );
+
+mergeTolerance  1e-06;
+
+maxGlobalCells  8000000;
+
+maxLocalCells   8000000;
+
+
+// ************************************************************************* //

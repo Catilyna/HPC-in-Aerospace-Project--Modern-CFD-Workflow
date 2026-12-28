@@ -1,0 +1,101 @@
+#!/bin/sh
+cd ${0%/*} || exit 1    # Run from this directory
+
+# Source tutorial run functions
+. "$WM_PROJECT_DIR/bin/tools/RunFunctions"
+set -e
+
+usage () {
+    cat >&2 <<USAGE
+
+Usage: ${0##*/} [OPTIONS]
+options:
+  -c | -cores <nCores>   number of cores in parallel run
+  -h | -help             help
+
+Generates the ${PWD##*/} mesh. Settings are read from system/workflowParams
+
+USAGE
+    exit 1
+}
+
+title () {
+    echo "------------------------------------"
+    echo "$1"
+    echo "------------------------------------"
+}
+
+param () {
+    foamDictionary -entry "$1" -value system/workflowParams
+}
+
+nCores=$(param nCores)
+
+while [ "$#" -gt 0 ]
+do
+    case "$1" in
+    -c | -cores)
+        [ "$#" -ge 2 ] || usage
+        nCores=$2
+        shift 2
+        ;;
+    *)
+        usage
+        ;;
+    esac
+done
+
+if ! command -v calculateWallLayers > /dev/null
+then
+    echo "calculateWallLayers not found: run wmake in utilities/calculateWallLayers" >&2
+    exit 1
+fi
+
+title "Calculating wall-layer parameters"
+runApplication calculateWallLayers \
+    "$(param targetYPlus)" \
+    "$(param referenceVelocity)" \
+    "$(param kinematicViscosity)" \
+    "$(param skinFrictionCoefficient)" \
+    "$(param nSurfaceLayers)" \
+    "$(param expansionRatio)"
+
+title "Validating STL geometry"
+for stl in rotor rotorCone fuselage legs tail
+do
+    runApplication -s $stl surfaceCheck constant/geometry/$stl.stl
+done
+
+title "Creating the background mesh"
+#- number of background cells from the domain and the target cell size
+echo "$(param xMin) $(param xMax) $(param yMin) $(param yMax)" \
+     "$(param zMin) $(param zMax) $(param backgroundMeshSize)" | awk '
+    function n(L) { c = int(L/$7); return (c*$7 < L - 1e-6) ? c + 1 : c }
+    { printf "nCells (%d %d %d);\n", n($2-$1), n($4-$3), n($6-$5) }
+' > system/domainParams
+runApplication blockMesh
+runApplication surfaceFeatures
+
+title "Decomposing the domain"
+foamDictionary -entry numberOfSubdomains -set "$nCores" \
+    system/decomposeParDict > /dev/null
+runApplication decomposePar -noFields
+
+title "Running snappyHexMesh in parallel"
+runParallel snappyHexMesh
+
+# clean unused files
+rm -rf cellLevel level0Edge pointLevel surfaceIndex \
+    sets constant/extendedFeatureEdgeMesh
+
+title "Creating the sliding interface"
+runParallel createBaffles
+runParallel splitBaffles
+runParallel renumberMesh -noFields
+runParallel createNonConformalCouples nonCouple1 nonCouple2
+
+title "Checking the mesh quality"
+runParallel checkMesh
+grep -E "^ +cells:|\*\*\*|Mesh OK|Failed" log.checkMesh
+
+#------------------------------------------------------------------------------
