@@ -61,10 +61,16 @@ runApplication calculateWallLayers \
     "$(param expansionRatio)"
 
 title "Validating STL geometry"
-for stl in rotor rotorCone fuselage legs tail
+for stl in constant/geometry/*.stl  # in order to generalize and not keep study case's names
 do
-    runApplication -s $stl surfaceCheck constant/geometry/$stl.stl
+    name=${stl##*/}
+    name=${name%.stl}
+
+    runApplication -s "$name" surfaceCheck "$stl"
 done
+
+# TODO: generalization of getStlDim (if possible) to adapt also to this and further cases
+# TODO: refinementLevel set + cellBudget
 
 title "Creating the background mesh"
 #- number of background cells from the domain and the target cell size
@@ -74,12 +80,15 @@ echo "$(param xMin) $(param xMax) $(param yMin) $(param yMax)" \
     { printf "nCells (%d %d %d);\n", n($2-$1), n($4-$3), n($6-$5) }
 ' > system/domainParams
 runApplication blockMesh
+#- generate the .eMesh file
 runApplication surfaceFeatures
 
 title "Decomposing the domain"
 foamDictionary -entry numberOfSubdomains -set "$nCores" \
     system/decomposeParDict > /dev/null
-runApplication decomposePar -noFields
+runApplication decomposePar -noFields # why not -copyZero?
+
+# TODO: refinement
 
 title "Running snappyHexMesh in parallel"
 runParallel snappyHexMesh
@@ -88,11 +97,17 @@ runParallel snappyHexMesh
 rm -rf cellLevel level0Edge pointLevel surfaceIndex \
     sets constant/extendedFeatureEdgeMesh
 
+
 title "Creating the sliding interface"
-runParallel createBaffles
-runParallel splitBaffles
-runParallel renumberMesh -noFields
-runParallel createNonConformalCouples nonCouple1 nonCouple2
+runParallel createBaffles   # converts the internal faces (with respect to the moving/stationary boundary) to boundary faces
+runParallel splitBaffles    # duplicates the baffle's shared points to separate them, so each side can have a ref to the interface points ==> indipendent mesh motion
+
+# TODO: renumberMesh is not necessary, maybe the renumbering can be removed ->  HPC performance test
+runParallel renumberMesh -noFields  # renumbering of cells to improve cache locality and speedup computation
+# TODO: check correctness of -noField option
+
+# here a single couple, which separates the rotating and stationary sections of a mesh
+runParallel createNonConformalCouples -overwrite rotatingZoneInner rotatingZoneOuter
 
 title "Checking the mesh quality"
 runParallel checkMesh

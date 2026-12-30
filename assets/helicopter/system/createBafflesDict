@@ -27,13 +27,13 @@ baffles
         {
             owner
             {
-                name        nonCouple1;
+                name        rotatingZoneInner;
                 type        patch;
             }
 
             neighbour
             {
-                name        nonCouple2;
+                name        rotatingZoneOuter;
                 type        patch;
             }
         }

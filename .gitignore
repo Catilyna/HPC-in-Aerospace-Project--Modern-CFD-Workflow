@@ -43,8 +43,7 @@
 build/
 Build/
 build-*/
-/utilities/getStlDim/Make/*/
-/utilities/calculateWallLayers/Make/*/
+/utilities/*/Make/*/
 
 # CMake generated files
 CMakeFiles/
@@ -70,12 +69,53 @@ vcpkg_installed/
 Testing/
 .cache/
 
-# OpenFOAM: case generated files
-assets/ahmedBody/system/domainParams
-assets/ahmedBody/constant/polyMesh/
-assets/ahmedBody/processor*/
-assets/ahmedBody/[1-9]*/
-assets/ahmedBody/postProcessing/
+# OpenFOAM mesh generation and diagnostics
+/assets/*/log.*
+/assets/*/problemFaces
+/assets/*/system/domainParams
+/assets/*/system/layerParams
+/assets/*/system/meshParams
+/assets/*/system/meshDerivedParams
+/assets/*/constant/geometry/*.eMesh
+/assets/*/constant/geometry/zone_*.vtk
+/assets/*/constant/extendedFeatureEdgeMesh/
+/assets/*/constant/fvMesh/
+/assets/*/constant/polyMesh/
+/assets/*/cellLevel
+/assets/*/level0Edge
+/assets/*/pointLevel
+/assets/*/surfaceIndex
+/assets/*/sets/
+
+# Decomposition and solution times. Keep the initial field templates.
+/assets/*/processor[0-9]*/
+/assets/*/processors[0-9]*/
+/assets/*/[0-9]*/
+!/assets/*/0.orig/
+
+# Postprocessing and visualization
+/assets/*/postProcessing/
+/assets/*/VTK/
+/assets/*/sequencedVTK/
+/assets/*/*.foam
+/assets/*/*.openFOAM
+/assets/*/validation/segregated/
+/assets/*/validation/*.png
+/assets/*/validation/*.eps
+__pycache__/
+
+# Generated figures, tables and LaTeX build products
+/assets/*/report/images/
+/assets/*/report/critical_points.tex
+/assets/*/report/strouhal.tex
+/assets/*/report/force_coefficients.tex
+/assets/*/report/mesh_quality.tex
+/assets/*/report/simulation_settings.tex
+/assets/*/report/yplus.tex
+/assets/*/report/report.pdf
+/assets/*/report/*.aux
+/assets/*/report/*.toc
+/assets/*/report/*.dvi
 
 # .DS_Store file created by MacOS Finder
 .DS_Store
